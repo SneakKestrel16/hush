@@ -5,6 +5,8 @@ carry them back to the nursery. Mother is blind, but she hears your real microph
 
 ## Play
 
+**<https://sneakkestrel16.github.io/hush/>** (GitHub Pages, updated on every push to `main`)
+
 - The page must come from `https://` or `localhost`, or browsers refuse the microphone.
 - On this PC: `npm start`, then open <http://localhost:8080>. Friends elsewhere need the folder on
   any static host. There is nothing to build and no server to run.
