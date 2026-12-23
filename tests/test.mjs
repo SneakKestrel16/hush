@@ -101,7 +101,7 @@ if (!isMainThread) {
   for (const k in PLACES) { const q = rows.filter((x) => x.place === k); console.log(k.padEnd(10), `${tally[k]} maps`, `${q.filter((x) => x.won).length} of ${q.length} won`); }
   console.log({ games: GAMES, ended: rows.filter((q) => q.over).length, wins, minutes: +(rows.reduce((n, q) => n + q.time, 0) / GAMES / 60).toFixed(1), seen });
   for (const k of ['kill', 'shriek', 'notice', 'revive', 'chicken', 'closet', 'cry', 'tuck', 'finale', 'out', 'over', 'echo', 'double', 'blink', 'honk',
-    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'shift', 'shove']) assert.ok(seen[k], `never happened: ${k}`);
+    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'shift', 'shove', 'toll', 'sedate', 'grip', 'giggles', 'bravo', 'fetch']) assert.ok(seen[k], `never happened: ${k}`);
   assert.ok(wins > GAMES * 0.15 && wins < GAMES * 0.9, 'winnable, not free');
 
   // The camera blinds what has eyes and is in front of it.
@@ -137,6 +137,51 @@ if (!isMainThread) {
     Object.assign(g.mother, { ...centre(q.c), st: 'sniff', timer: 0.1 });
     for (let i = 0; i < 160 && a.alive; i++) { a.v = loud && log.includes('knock') ? 0.5 : 0; g.tick(0.05); }
     assert.ok(log.includes('knock') && a.alive === !loud);
+  }
+
+  // Every resident has one rule. Breaking it costs you, keeping it saves you.
+  {
+    const start = (place) => {
+      const log = [], g = new Sim(new Level(4, place), ['a', 'b'], (e) => log.push(e), rng(9)), [a, b] = g.players.values();
+      g.level.cast.length = 0;
+      const run = (secs, each = () => {}) => { for (let i = 0; i < secs * 20; i++) { g.mother.calm = 9; each(); g.tick(0.05); } };
+      const cells = Array.from({ length: 121 }, (_, c) => c).filter((c) => !g.level.nursery.has(c) && c !== g.level.exit);
+      return { g, a, b, log, run, cells, has: (k) => log.some((e) => e.k === k) };
+    };
+    for (const together of [false, true]) {
+      const { g, a, b, run, has } = start('house'), at = centre(60);
+      Object.assign(a, at); Object.assign(b, together ? { x: at.x + 1, z: at.z } : { x: 6, z: 4 });
+      g.res.timer = 0; run(13);
+      assert.ok(has('toll') && a.alive === together && has('counted') === together, 'father');
+    }
+    for (const dances of [false, true]) {
+      const { g, a, b, run, has } = start('funfair'), at = centre(60);
+      Object.assign(b, { x: 6, z: 4 }); Object.assign(a, at, { dn: dances });
+      Object.assign(g.res, { on: true, st: 'show', timer: 6.5, x: at.x + 1.5, z: at.z }); run(9);
+      assert.ok(a.alive === dances && has('bravo') === dances && has('bored') === !dances, 'clown');
+    }
+    for (const quiet of [false, true]) {
+      const { g, a, b, run, has } = start('catacombs'), at = centre(60);
+      Object.assign(b, { x: 6, z: 4 }); Object.assign(a, at, { m: quiet ? 1 : 2 });
+      Object.assign(g.res, { on: true, st: 'dig', timer: 60, x: at.x + 1, z: at.z }); run(5);
+      assert.ok(has('grip') === !quiet, 'digger');
+      if (quiet) continue;
+      const { x } = a; g.report('a', { x: x + 0.5 }); assert.equal(a.x, x);
+      Object.assign(b, { x: a.x, z: a.z + 1, yaw: 0 }); g.act('b', { k: 'shove' });
+      assert.ok(has('pulled') && a.grip === 0); run(8); assert.ok(a.alive);
+    }
+    for (const holds of [false, true]) {
+      const { g, a, run, has } = start('garden'), at = centre(60);
+      Object.assign(a, at, { carry: 0 }); Object.assign(g.dolls[0], { st: 1, by: 'a' });
+      Object.assign(g.res, { on: true, st: 'stroll', goal: -1, cut: 10, x: at.x + 1.5, z: at.z });
+      if (!holds) g.act('a', { k: 'drop' });
+      run(3); assert.ok(a.alive === !holds && has('fetch') === holds && g.dolls[0].st === 0, 'gardener');
+    }
+    {
+      const { g, a, run, has } = start('asylum'), at = centre(60);
+      Object.assign(a, at); Object.assign(g.res, { on: true, st: 'chase', target: 'a', timer: 6, seen: 1, x: at.x + 0.5, z: at.z }); run(0.2);
+      assert.ok(has('sedate') && a.alive && a.dizzy > 0 && dist(a, at) > 8, 'doctor');
+    }
   }
 
 // Garbage from a peer must not reach the rules.

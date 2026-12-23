@@ -13,7 +13,7 @@ export const mesh = (geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
 export const ball = (r = 1, a = 16, b = 12) => new THREE.SphereGeometry(r, a, b);
 
 // A limb hanging down from its own origin.
-function limb(len, r0, r1, mat) {
+export function limb(len, r0, r1, mat) {
   const g = new THREE.CylinderGeometry(r0, r1, len, 7);
   g.translate(0, -len / 2, 0);
   return mesh(g, mat);

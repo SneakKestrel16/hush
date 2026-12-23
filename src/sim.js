@@ -1,4 +1,5 @@
 // The rules. Runs on the host only; everyone else sees its snapshots.
+import { flashResident, resident, rides, tickResident } from './residents.js';
 import { N, CELL, SYMBOLS, cellOf, centre, dist } from './level.js';
 
 export const REACH = 1.9;
@@ -51,7 +52,9 @@ const num = (v, lo, hi, old) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, 
 export class Sim {
   // `hard` scales speed and hearing: about 0.8 is gentle, 1 is meant, 1.2 is cruel.
   constructor(level, ids, emit, random = Math.random, hard = 1) {
-    this.hard = hard;
+    // Fewer friends: fewer ears, fewer rescues. So she is slower for them and wants fewer dolls.
+    this.hard = hard * ([0.78, 0.84, 0.92][ids.length - 1] ?? 1);
+    this.need = Math.min(level.dolls.length, ids.length + 1);
     this.alone = 0; // seconds since she last was near anybody
     this.level = level;
     this.emit = emit;
@@ -75,6 +78,7 @@ export class Sim {
     this.double = { x: 0, z: 0, yaw: 0, on: false, as: null, timer: 60, lunge: 0 };
     this.moth = { x: 0, z: 0, yaw: 0, on: false, timer: 40, dark: 0 };
     this.thief = { x: 0, z: 0, yaw: 0, on: false, timer: 55, doll: -1, goal: 0 };
+    this.res = resident(this);
     this.echo = 45;
     this.cry = 12;
     this.blind = 0; // seconds of darkness in which nobody sees the Still One
@@ -85,8 +89,8 @@ export class Sim {
       id, x: 1.5 * CELL + ((i % 3) - 1) * 1.4, z: CELL + (i < 3 ? -0.8 : 0.8), yaw: Math.PI, pitch: 0,
       m: 0, l: true, v: 0, dn: false, e: false, alive, body: false, bx: 0, bz: 0,
       closet: -1, carry: -1, rev: 0, out: false, doomed: false, chicken: 0, haunt: 0, hold: 0, shove: 0, lives: 2, back: 0,
-      item: null, uses: 0, buff: 0, nolight: 0,
-      stats: { loud: 0, talk: 0, run: 0, hid: 0, chickens: 0, deaths: 0, saves: 0, dolls: 0, haunts: 0, rites: 0, caught: 0, pages: 0, shoves: 0 },
+      item: null, uses: 0, buff: 0, nolight: 0, grip: 0, dizzy: 0,
+      stats: { loud: 0, talk: 0, run: 0, hid: 0, chickens: 0, deaths: 0, saves: 0, dolls: 0, haunts: 0, rites: 0, caught: 0, pages: 0, shoves: 0, sedated: 0, danced: 0 },
     });
   }
 
@@ -103,7 +107,7 @@ export class Sim {
     const p = this.players.get(id);
     if (!p) return;
     const size = N * CELL;
-    if (p.closet < 0 && p.hold <= 0) { p.x = num(s.x, 0, size, p.x); p.z = num(s.z, 0, size, p.z); }
+    if (p.closet < 0 && p.hold <= 0 && p.grip <= 0) { p.x = num(s.x, 0, size, p.x); p.z = num(s.z, 0, size, p.z); }
     p.yaw = num(s.yaw, -1e6, 1e6, p.yaw);
     p.pitch = num(s.pitch, -1.6, 1.6, p.pitch);
     p.m = Math.floor(num(s.m, 0, 3, 0));
@@ -129,6 +133,8 @@ export class Sim {
     if (msg.k === 'chicken') this.chicken(p);
     if (msg.k === 'item') this.useItem(p);
     if (msg.k === 'shove') this.shove(p);
+    if (msg.k === 'drop' && p.alive && p.carry >= 0) { this.drop(p); this.emit({ k: 'dropped', id, x: p.x, z: p.z }); }
+    if (msg.k === 'use' && p.grip > 0) { p.grip--; return; }
     if (msg.k !== 'use') return;
     const use = findUse(this.level, this, p);
     if (!use) return;
@@ -187,7 +193,7 @@ export class Sim {
       Object.assign(this.dolls[p.carry], { st: 2, by: null });
       p.carry = -1;
       p.stats.dolls++;
-      this.emit({ k: 'tuck', id, n: this.home, of: this.dolls.length });
+      this.emit({ k: 'tuck', id, n: this.home, of: this.need });
       this.checkDoor();
     }
   }
@@ -202,7 +208,7 @@ export class Sim {
   }
 
   checkDoor() {
-    if (this.finale || this.home < this.dolls.length || !this.rites.every((q) => q.done)) return;
+    if (this.finale || this.home < this.need || !this.rites.every((q) => q.done)) return;
     this.finale = true;
     this.thief.on = false;
     Object.assign(this.mother, { st: 'roam', goal: -1 });
@@ -231,6 +237,7 @@ export class Sim {
     if (hit(this.double)) { Object.assign(this.double, { on: false, timer: 60, lunge: 0 }); got.push('double'); }
     if (hit(this.moth, 12)) { Object.assign(this.moth, { on: false, timer: 60 }); got.push('moth'); }
     if (hit(this.thief, 12)) { this.catchThief(p); got.push('thief'); }
+    if (flashResident(this, p, hit)) got.push(this.level.place);
     if (got.length) this.emit({ k: 'flashed', id: p.id, got });
   }
 
@@ -265,6 +272,7 @@ export class Sim {
     const q = this.living().find((o) => o.id !== p.id && o.closet < 0 && ahead(o));
     if (!q) return;
     p.stats.shoves++;
+    if (q.grip > 0) { q.grip = 0; p.stats.saves++; this.emit({ k: 'pulled', id: q.id, by: p.id }); }
     this.emit({ k: 'shove', id: q.id, by: p.id, fx, fz, x: q.x, z: q.z });
     this.noise(q.x, q.z, 5, q.id);
   }
@@ -284,7 +292,7 @@ export class Sim {
       p.x = q.x + Math.sin(q.yaw) * 1.1;
       p.z = q.z + Math.cos(q.yaw) * 1.1;
     }
-    Object.assign(p, { alive: false, body: true, bx: p.x, bz: p.z, closet: -1, doomed: false, rev: 0, v: 0 });
+    Object.assign(p, { alive: false, body: true, bx: p.x, bz: p.z, closet: -1, doomed: false, rev: 0, v: 0, grip: 0 });
     p.stats.deaths++;
     // Nobody is left to help somebody who plays alone, so the nursery takes them back. Twice.
     if (this.players.size === 1 && p.lives > 0) { p.lives--; p.back = 5; }
@@ -352,6 +360,7 @@ export class Sim {
       this.thunder = this.level.night === 'storm' ? 14 + this.random() * 10 : 45 + this.random() * 45;
       this.deaf = 5;
       this.emit({ k: 'thunder' });
+      if (this.level.spec.noise === 'rides') rides(this);
       if (this.level.spec.shifts) this.emit({ k: 'shift', edges: this.level.shuffleWalls(this.random) });
     }
     for (const s of this.salts) s.t -= dt;
@@ -360,6 +369,7 @@ export class Sim {
     this.rites.forEach((q, i) => {
       if (this.level.rites[i].kind === 'candles' && !q.done) q.st = q.st.map((v) => Math.max(0, v - dt));
     });
+    tickResident(this, dt);
     this.tickMoth(dt);
     this.tickThief(dt);
     this.tickDolls(dt);
@@ -376,6 +386,7 @@ export class Sim {
     p.hold = Math.max(0, p.hold - dt);
     p.buff = Math.max(0, p.buff - dt);
     p.nolight = Math.max(0, p.nolight - dt);
+    p.dizzy = Math.max(0, p.dizzy - dt);
     p.shove = Math.max(0, p.shove - dt);
     if (!p.alive && p.back > 0 && (p.back -= dt) <= 0) {
       Object.assign(p, { alive: true, body: false, x: 1.5 * CELL, z: CELL, v: 0, m: 0, hold: 0.6 });
@@ -701,6 +712,8 @@ export class Sim {
     best('rites', 0, 'Did the actual work', (v) => `${v} ${v === 1 ? 'task' : 'tasks'} finished`);
     best('caught', 0, 'Goblin wrangler', (v) => `caught Nibbles ${v === 1 ? 'once' : `${v} times`}`);
     best('shoves', 2, 'Terrible friend', (v) => `shoved people ${v} times`);
+    best('sedated', 0, 'Model patient', (v) => `put to bed ${v === 1 ? 'once' : `${v} times`}`);
+    best('danced', 0, 'Mr. Giggles loved it', (v) => `danced for ${v === 1 ? 'one song' : `${v} songs`}`);
     best('pages', 0, 'Can read', (v) => `${v} ${v === 1 ? 'page' : 'pages'} found`);
     best('haunts', 0, 'Worst ghost', (v) => `${v} ${v === 1 ? 'honk' : 'honks'} from beyond`);
     this.emit({ k: 'over', out: all.filter((p) => p.out).map((p) => p.id), total: all.length, awards });
@@ -710,12 +723,12 @@ export class Sim {
     const r = (v) => Math.round(v * 100) / 100;
     const m = this.mother, s = this.still, w = this.double;
     return {
-      t: 'w', home: this.home, fin: this.finale,
+      t: 'w', home: this.home, need: this.need, fin: this.finale,
       p: [...this.players.values()].map((p) => ({
         id: p.id, x: r(p.x), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch), m: p.m, l: p.l, v: r(p.v), dn: p.dn,
         alive: p.alive, body: p.body, bx: r(p.bx), bz: r(p.bz), closet: p.closet, carry: p.carry, rev: r(p.rev),
         out: p.out, chicken: r(p.chicken), haunt: r(p.haunt),
-        item: p.item, uses: p.item === null ? 0 : this.items[p.item].uses, buff: r(p.buff), nolight: r(p.nolight),
+        item: p.item, uses: p.item === null ? 0 : this.items[p.item].uses, buff: r(p.buff), nolight: r(p.nolight), grip: p.grip, dizzy: r(p.dizzy),
       })),
       d: this.dolls.map((d) => ({ x: r(d.x), z: r(d.z), st: d.st, by: d.by })),
       i: this.items.map((q) => ({ x: r(q.x), z: r(q.z), st: q.st })),
@@ -723,6 +736,7 @@ export class Sim {
       a: this.salts.map((q) => ({ x: r(q.x), z: r(q.z), t: r(q.t) })),
       o: { x: r(this.moth.x), z: r(this.moth.z), yaw: r(this.moth.yaw), on: this.moth.on },
       f: { x: r(this.thief.x), z: r(this.thief.z), yaw: r(this.thief.yaw), on: this.thief.on },
+      g: { x: r(this.res.x), z: r(this.res.z), yaw: r(this.res.yaw), on: this.res.on, st: this.res.st, target: this.res.target, timer: r(this.res.timer) },
       m: { x: r(m.x), z: r(m.z), yaw: r(m.yaw), st: m.st, target: m.target, crawl: !!m.crawl },
       s: { x: r(s.x), z: r(s.z), yaw: r(s.yaw), on: s.on, pose: s.pose },
       w: { x: r(w.x), z: r(w.z), yaw: r(w.yaw), on: w.on, as: w.as, lunge: w.lunge > 0 },

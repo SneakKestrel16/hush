@@ -27,5 +27,9 @@
 - **Send your position before an action.** The host judges reach by the last report, so a press right
   after a step was lost on a slow link. `act()` sends both, in that order.
 - **Automated runs must fake pointer lock.** Even a hidden browser takes the real mouse.
+- **The Doctor's lamp takes the first friend's torch light.** The number of lights is fixed, because
+  changing it recompiles every shader. With six players one friend's beam is missing in the asylum.
+- **Automatic picture never raises itself above a level that was too slow once** (`World.pace`),
+  otherwise it would swing back and forth. Gaps over 250 ms are hidden tabs and do not count.
 - **Automatic gain is off on purpose.** With it on, a whisper and a scream look alike. Mics differ,
   so there is a sensitivity slider.

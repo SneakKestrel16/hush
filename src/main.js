@@ -6,6 +6,7 @@ import { Net } from './net.js';
 import { Sound } from './audio.js';
 import { World } from './world.js';
 import { HATS } from './models.js';
+import { RULES } from './residents.js';
 
 const $ = (id) => document.getElementById(id);
 const SPEED = [0, 1.3, 2.6, 4.6];
@@ -32,7 +33,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // --- settings ---
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hush') ?? '{}'); } catch { return {}; } })();
-const set = { name: '', echo: true, calm: false, sens: 1, vol: 1, bright: 1, mouse: 1, quality: 1, hat: 0, escapes: 0, hard: 1, ...saved };
+const set = { name: '', echo: true, calm: false, sens: 1, vol: 1, bright: 1, mouse: 1, picture: -1, hat: 0, escapes: 0, hard: 1, ...saved };
 const keep = () => { try { localStorage.setItem('hush', JSON.stringify(set)); } catch { /* private window */ } };
 const sound = new Sound();
 let net, world, sim, level, S;
@@ -47,12 +48,12 @@ function bind(el, key, prop = 'value') {
 function applySettings() {
   sound.sens = set.sens;
   if (sound.master) sound.master.gain.value = set.vol;
-  if (world && world.quality !== set.quality) { world.quality = set.quality; world.resize(); }
+  if (world && world.quality !== set.picture) { world.quality = set.picture; world.resize(); }
   document.body.classList.toggle('calm', set.calm);
   for (const s of document.querySelectorAll('.sens')) s.value = set.sens;
 }
 bind($('name'), 'name'); bind($('echo'), 'echo', 'checked'); bind($('calm'), 'calm', 'checked');
-bind($('vol'), 'vol'); bind($('bright'), 'bright'); bind($('mouse'), 'mouse'); bind($('quality'), 'quality');
+bind($('vol'), 'vol'); bind($('bright'), 'bright'); bind($('mouse'), 'mouse'); bind($('quality'), 'picture');
 document.querySelectorAll('.sens').forEach((s) => bind(s, 'sens'));
 HATS.forEach(([name, cost], i) => { const o = new Option(cost > set.escapes ? `${name} (escape ${cost} times, you have ${set.escapes})` : name, i); o.disabled = cost > set.escapes; $('hat').add(o); });
 bind($('hat'), 'hat'); bind($('hard'), 'hard');
@@ -91,7 +92,7 @@ async function begin(join) {
   $('error').textContent = 'Allow the microphone, then wait a moment...';
   try {
     if (!sound.ctx) { await sound.start(); await sound.openMic(); }
-    world ??= new World($('view'), set.quality);
+    world ??= new World($('view'), set.picture);
     applySettings();
   } catch (e) {
     console.error(e);
@@ -203,7 +204,9 @@ function start(msg) {
   const intro = () => {
     if (!S || screen !== 'game') return;
     if (performance.now() / 1000 < fx.sayUntil) { fx.intro = setTimeout(intro, 1500); return; } // never talk over a death
-    say(`Bring ${level.dolls.length} lost dolls back to this nursery and finish the list.\nShe is blind. She can hear you. You, at your desk.`, 7);
+    say(`Bring ${S.need ?? level.dolls.length} lost dolls back to this nursery and finish the list.\nShe is blind. She can hear you. You, at your desk.`, 7);
+    const [who, rule, solo] = RULES[level.place];
+    fx.intro = setTimeout(() => S && screen === 'game' && say(`She does not live here alone.\n${who}: ${S.players.size < 2 && solo ? solo : rule}`, 8), 9000);
   };
   fx.intro = setTimeout(intro, 6500);
 }
@@ -225,6 +228,8 @@ function onSnapshot(w) {
   S.double = near(S.double, w.w);
   S.moth = near(S.moth, w.o);
   S.thief = near(S.thief, w.f);
+  S.res = near(S.res, w.g);
+  S.need = w.need;
   S.items = w.i;
   S.rites = w.r;
   S.salts = w.a;
@@ -246,18 +251,34 @@ function onEvent(e) {
   const far = Math.hypot((e.x ?? me.x) - me.x, (e.z ?? me.z) - me.z);
   if (e.k === 'kill') {
     if (mine) {
-      world.scare(e.by === 'still' ? 'still' : 'mother');
+      world.scare(e.by === 'still' ? 'still' : e.by === 'mother' ? 'mother' : 'res');
       sound.scare();
       Object.assign(fx, { red: 0.7, dieAt: performance.now() / 1000 + 1.5 });
     } else {
       sound.slam(e.x, e.z);
       sound.gasp(e.x, e.z);
-      say(e.by === 'still' ? `${nameOf(e.id)} blinked.` : `${nameOf(e.id)} was too loud.`);
+      say({ still: `${nameOf(e.id)} blinked.`, father: `${nameOf(e.id)} was alone when Father finished counting.`, digger: `The ground kept ${nameOf(e.id)}.`, clown: `${nameOf(e.id)} did not dance.`, gardener: `${nameOf(e.id)} would not give the doll back.` }[e.by] ?? `${nameOf(e.id)} was too loud.`);
     }
   } else if (e.k === 'revive') {
     sound.gasp(e.x, e.z);
     if (mine && e.by === null) { Object.assign(me, { x: e.x, z: e.z, pitch: 0 }); fx.black = 1; say(e.lives ? 'The nursery took you back. It will do that once more.' : 'The nursery took you back. It will not do that again.', 6); } else if (mine) { Object.assign(me, { x: e.x, z: e.z, pitch: 0 }); fx.black = 1; say('You are back. Something else may be too.'); } else say(`${nameOf(e.id)} is breathing again.`);
-  } else if (e.k === 'double') {
+  } else if (e.k === 'toll') { for (let i = 0; i < 3; i++) sound.toll(i * 1.7); say(S.players.size > 1 ? 'The clock strikes.\nDo not be alone.' : 'The clock strikes.\nHide, or go home.', 5); }
+  else if (e.k === 'counted') { sound.toll(); say('Father counted everybody. Nobody was missing.', 3); }
+  else if (e.k === 'spotted') { sound.shriek(e.x, e.z); if (mine) say('THE DOCTOR WILL SEE YOU NOW', 3); }
+  else if (e.k === 'sedate') {
+    if (!mine) { say(`${nameOf(e.id)} has been put to bed. Somewhere.`, 5); return; }
+    world.scare('res'); sound.scare(0.6);
+    Object.assign(me, { x: e.x, z: e.z, pitch: 0 }); fx.black = 1;
+    setTimeout(() => S && say('A small sting. Then a bed with straps.\nWhere are the others?', 6), 1500);
+  } else if (e.k === 'digs') { sound.burrow(e.x, e.z); if (alive()) say('The ground is crawling.\nStand still or sneak. (C)', 4); }
+  else if (e.k === 'grip') { sound.burrow(e.x, e.z); sound.slam(e.x, e.z); say(mine ? 'IT HAS YOUR LEGS\nHammer E!' : `The ground has ${nameOf(e.id)}!\nPull them out: click them.`, 5); }
+  else if (e.k === 'pulled') say(mine ? `${nameOf(e.by)} pulled you out.` : `${nameOf(e.by)} pulled ${nameOf(e.id)} out.`, 3);
+  else if (e.k === 'giggles') { sound.cackle(e.x, e.z); if (alive() && far < 16) say('MR. GIGGLES IS HERE\nDance! (G)', 5); }
+  else if (e.k === 'bored') { sound.cackle(e.x, e.z); say(mine ? 'He did not like that. RUN' : `${nameOf(e.id)} disappointed Mr. Giggles.`, 4); }
+  else if (e.k === 'bravo') { if (!e.ids.length) return; sound.cheer(e.x, e.z); if (e.ids.includes(net.id)) { me.dance = false; say('BRAVO\nYou feel strangely quick.', 4); } }
+  else if (e.k === 'fetch') { sound.snip(e.x, e.z); if (mine) say('The Gardener wants that doll.\nKeep moving, or drop it. (X)', 5); }
+  else if (e.k === 'dropped') sound.giggle(e.x, e.z);
+  else if (e.k === 'double') {
     if (far < 6 && alive()) {
       world.scare('double', net.roster.get(e.as)?.colour);
       sound.scare(0.8);
@@ -315,7 +336,7 @@ function onEvent(e) {
     if (e.kind === 'salt') sound.pour(e.x, e.z);
     if (e.kind === 'music') { sound.musicBox(e.x, e.z); world.playBox(e); }
     if (e.kind === 'pills' && mine) { sound.rattle(); say('You can hear colours.', 3); }
-  } else if (e.k === 'flashed') say(`${nameOf(e.id)} blinded ${e.got.map((g) => ({ still: 'the still one', double: 'something with a friendly face', moth: 'the moth', thief: 'Nibbles' })[g]).join(' and ')}.`);
+  } else if (e.k === 'flashed') say(`${nameOf(e.id)} blinded ${e.got.map((g) => ({ still: 'the still one', double: 'something with a friendly face', moth: 'the moth', thief: 'Nibbles', asylum: 'the Doctor', funfair: 'Mr. Giggles', garden: 'the Gardener' })[g]).join(' and ')}.`);
   else if (e.k === 'light') sound.strike(e.x, e.z);
   else if (e.k === 'bell') { sound.bell(e.x, e.z, e.i, e.good); world.ring(e.i); if (!e.good) say(`${e.name}. Wrong bell.\nThe order is written on a wall somewhere.`, 5); }
   else if (e.k === 'toy') sound[{ piano: 'piano', toilet: 'flush', gramophone: 'waltz' }[e.kind]](e.x, e.z);
@@ -390,6 +411,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') act('use');
   if (e.code === 'KeyQ') act('chicken');
   if (e.code === 'KeyR') act('item');
+  if (e.code === 'KeyX') act('drop');
   if (e.code === 'Tab') drawMap();
   if (e.code === 'KeyF') { me.light = !me.light; sound.tone('square', 1800, 900, 0.03, 0.05); }
   if (e.code === 'KeyG') me.dance = !me.dance;
@@ -421,6 +443,7 @@ function move(dt) {
   me.breath = clamp(me.breath + (want && !ghost ? -dt / 5.5 : dt / 8), 0, 1);
   if (me.breath <= 0) me.tired = true;
   if (me.breath > 0.35) me.tired = false;
+  if (mine.grip > 0) { me.m = 0; me.y += (1.15 + Math.random() * 0.08 - me.y) * 0.2; return; }
   if (mine.closet >= 0) { me.m = 0; me.y += (1.5 - me.y) * 0.2; return; }
   if (fx.dieAt) return;
   if (me.push) {
@@ -522,6 +545,7 @@ function hallucinate(dt) {
 function frame(ms) {
   requestAnimationFrame(frame);
   const t = ms / 1000, dt = clamp(t - (frame.last ?? t), 0, 0.1);
+  if (frame.last && screen === 'game') world?.pace((t - frame.last) * 1000);
   frame.last = t;
   if (!S || !net || !S.mother || (screen !== 'game' && screen !== 'end')) return;
   if (screen === 'game') move(dt);
@@ -532,14 +556,28 @@ function frame(ms) {
     glide(p, k, dt);
     if (p.alive && !p.out && p.m > 1 && p.gone > (p.m === 3 ? 1.35 : 0.95)) { p.gone = 0; sound.step(p.x, p.z, p.m); }
   }
-  for (const e of [S.mother, S.still, S.double, S.moth, S.thief]) glide(e, k, dt);
+  for (const e of [S.mother, S.still, S.double, S.moth, S.thief, S.res]) glide(e, k, dt);
   if (S.mother.gone > 1.1) { S.mother.gone = 0; sound.step(S.mother.x, S.mother.z, 3); }
   if (S.thief.on && S.thief.gone > 0.5) { S.thief.gone = 0; sound.step(S.thief.x, S.thief.z, 2); }
   if (S.still.on && S.still.gone > 0.9) { S.still.gone = 0; sound.scrape(S.still.x, S.still.z); }
 
+  // The one who lives here can be heard, too.
+  if (S.res.on || (level.place === 'house' && S.res.st === 'toll')) {
+    const r = S.res, busy = r.st === 'chase' || r.st === 'fetch';
+    if (r.speed > 0.3 && level.place !== 'catacombs' && level.place !== 'house' && r.gone > (busy ? 1.2 : 0.8)) { r.gone = 0; sound.step(r.x, r.z, busy ? 3 : 2); }
+    if ((fx.res = (fx.res ?? 0) - dt) <= 0) {
+      if (level.place === 'house') { fx.tock = !fx.tock; sound.tick(r.on ? r.x : me.x + 4, r.on ? r.z : me.z, fx.tock); fx.res = r.timer < 5 ? 0.35 : 0.8; }
+      if (level.place === 'asylum') { sound.monitor(r.x, r.z); fx.res = busy ? 0.4 : 1.6; }
+      if (level.place === 'catacombs') { if (r.speed > 0.3 || r.st === 'grip') sound.burrow(r.x, r.z); fx.res = 0.45; }
+      if (level.place === 'funfair') { sound.cackle(r.x, r.z); fx.res = 2.4; }
+      if (level.place === 'garden') { sound.snip(r.x, r.z); fx.res = busy ? 1.4 : 3.2; }
+    }
+  }
+
   // Fear: what is near, and whether it is coming for you.
   const dm = dist(S.mother, me), hunted = S.mother.target === net.id && ['hunt', 'wake'].includes(S.mother.st);
   let fear = living ? Math.max(clamp(1 - dm / 13, 0, 1) * (S.mother.st === 'hunt' ? 1 : 0.7), S.still.on ? clamp(1 - dist(S.still, me) / 9, 0, 1) * 0.6 : 0) : 0;
+  if (living && S.res.on) fear = Math.max(fear, clamp(1 - dist(S.res, me) / 11, 0, 1) * 0.75);
   if (living && hunted) fear = Math.max(fear, 0.75);
   if (living && S.finale) fear = Math.max(fear, 0.45);
   fx.fear += (fear - fx.fear) * Math.min(1, dt * 2.5);
@@ -588,9 +626,9 @@ function frame(ms) {
   const shake = set.calm ? 0 : fx.fear ** 3 * 0.02 + Math.min(1, fx.quake) * 0.018;
   world.draw({
     t, people: S.players, dolls: S.dolls, mother: S.mother, still: S.still, double: S.double, shade: fx.shade, finale: S.finale,
-    moth: S.moth, thief: S.thief, items: S.items, rites: S.rites, salts: S.salts, flash, figure: fx.figure, rides: fx.rides > 0, high: fx.high,
+    moth: S.moth, thief: S.thief, res: S.res, items: S.items, rites: S.rites, salts: S.salts, flash, figure: fx.figure, rides: fx.rides > 0, high: fx.high,
     living, hidden: mine?.closet >= 0, bob: me.bob, holding: mine?.item != null ? level.items[mine.item].kind : null,
-    me: { id: net.id, x: me.x, y: me.y, z: me.z, yaw: me.yaw + (Math.random() - 0.5) * shake, pitch: me.pitch + (Math.random() - 0.5) * shake, roll: Math.sin(me.bob / 2) * 0.006 },
+    me: { id: net.id, x: me.x, y: me.y, z: me.z, yaw: me.yaw + (Math.random() - 0.5) * shake, pitch: me.pitch + (Math.random() - 0.5) * shake, roll: Math.sin(me.bob / 2) * 0.006 + (set.calm ? 0 : Math.sin(t * 1.7) * 0.11 * Math.min(1, (mine?.dizzy ?? 0) / 4)) },
     torch: me.light && living && mine.closet < 0 && !(mine.nolight > 0), dark: fx.dark > 0,
     fear: fx.fear, dead: living || screen === 'end' || fx.dieAt ? 0 : 1, bright: set.bright, red: set.calm ? fx.red * 0.3 : fx.red, black: fx.black, calm: set.calm,
   }, dt);
@@ -645,8 +683,10 @@ function hud(t, mine) {
   if (use?.k === 'toy') text = { piano: 'E: play the piano', toilet: 'E: flush', gramophone: 'E: wind up the gramophone (she likes it)' }[level.toys[use.i].kind];
   if (use?.k === 'ring') text = `E: ring the ${SYMBOLS[use.i]} bell`;
   if (['crank', 'bucket'].includes(use?.k) && S.rites[use.r].v > 0) text += ` ${Math.round(S.rites[use.r].v * 100)}%`;
+  if (mine.grip > 0) text = `HAMMER E   ${'|'.repeat(mine.grip)}`;
+  if (level.place === 'house' && S.res.st === 'toll' && mine.alive && !text) text = S.res.target === net.id ? `You are alone. ${Math.ceil(S.res.timer)}` : `Father counts: ${Math.ceil(S.res.timer)}`;
   $('prompt').textContent = fx.dieAt ? '' : text;
-  $('count').textContent = S.finale ? 'Get out.' : `Dolls in bed: ${S.home} of ${S.dolls.length}`;
+  $('count').textContent = S.finale ? 'Get out.' : `Dolls in bed: ${S.home} of ${S.need}`;
   $('tasks').textContent = S.finale ? '' : S.rites.map((q, i) => {
     const { kind } = level.rites[i], lit = q.st.filter((v) => v > 0);
     const more = q.done ? '' : kind === 'candles' && lit.length ? ` (${lit.length} lit, first goes out in ${Math.min(...lit)})` : kind === 'bells' ? ` (${q.v} of 3)` : q.v > 0 ? ` (${Math.round(q.v * 100)}%)` : '';
@@ -658,7 +698,7 @@ function hud(t, mine) {
   meter($('noise'), Math.max(mic, mine.closet >= 0 || !mine.alive ? 0 : [0, 0, 0.2, 0.55][me.m]));
   $('breath').style.width = `${me.breath * 100}%`;
   $('keys').textContent = mine.alive
-    ? `WASD move   Shift run   C sneak\nF torch   G dance   V mute\nTab map   Click shove   Q ${mine.chicken > 0 ? `chicken in ${Math.ceil(mine.chicken)}` : 'throw chicken'}`
+    ? `WASD move   Shift run   C sneak\nF torch   G dance   V mute\nTab map   Click shove   ${mine.carry >= 0 ? 'X drop doll   ' : ''}Q ${mine.chicken > 0 ? `chicken in ${Math.ceil(mine.chicken)}` : 'throw chicken'}`
     : 'WASD drift through walls   V mute\nYou can see them through walls. Your friends can just about hear you.';
 }
 

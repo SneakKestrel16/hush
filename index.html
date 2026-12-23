@@ -39,7 +39,7 @@
   #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 0 5px #000, 0 0 2px #000; }
   #dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ffffff70; }
   #prompt { position: absolute; left: 0; right: 0; top: 68%; text-align: center; color: #f3e6c6; }
-  #say { position: absolute; left: 25%; right: 25%; top: 13%; text-align: center; font-size: 20px; color: #f0dfbd; opacity: 0; transition: opacity .7s; white-space: pre-line; }
+  #say { position: absolute; left: 25%; right: 25%; top: 18%; text-align: center; font-size: 20px; color: #f0dfbd; opacity: 0; transition: opacity .7s; white-space: pre-line; }
   #say.on { opacity: 1; transition: opacity .1s; }
   #count { position: absolute; left: 22px; top: 18px; }
   #tasks { position: absolute; left: 22px; top: 44px; font-size: 14px; color: #b9ad94; white-space: pre-line; }
@@ -105,7 +105,7 @@
   <button id="resume">Go back in</button>
   <label>Volume<input id="vol" type="range" min="0" max="1.5" step="0.05"></label>
   <label>Brightness<input id="bright" type="range" min="0.4" max="4" step="0.1"></label>
-  <label>Picture <select id="quality"><option value="0">Crunchy (fast)</option><option value="1">Normal</option><option value="2">Sharp (needs a good graphics card)</option></select></label>
+  <label>Picture <select id="quality"><option value="-1">Automatic</option><option value="0">Crunchy (fast)</option><option value="1">Normal</option><option value="2">Sharp (needs a good graphics card)</option></select></label>
   <label>Mouse speed<input id="mouse" type="range" min="0.2" max="3" step="0.1"></label>
   <label>Mic sensitivity<input class="sens" type="range" min="0.2" max="5" step="0.1"></label>
 </div></div>

@@ -219,6 +219,16 @@ export class Level {
     return edges;
   }
 
+  // Opens the one hedge between a cell and its neighbour in the direction of `to`, if that is allowed.
+  cutTowards(from, to) {
+    const c = cellOf(from.x, from.z), dx = to.x - from.x, dz = to.z - from.z;
+    const d = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 0 : 2) : dz > 0 ? 1 : 3, n = this.step(c, ...DIRS[d]);
+    if (n < 0 || this.open(c, d) || this.nursery.has(n) || this.taken.has(c * 4 + d) || this.taken.has(n * 4 + ((d + 2) % 4))) return [];
+    const edges = [[Math.min(c, n), d % 2, 1]];
+    this.apply(edges);
+    return edges;
+  }
+
   // Sets walls as the host says: [cell, 0 east or 1 south, open].
   apply(edges) {
     for (const [c, d, open] of edges) (d ? this.south : this.east)[c] = open;

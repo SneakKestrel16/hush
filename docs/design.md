@@ -54,7 +54,26 @@ To add a place: an entry in `PLACES`, a floor plan in `LAYOUTS`, and paint and p
 
 Only Nibbles enters the nursery until the dolls are in bed and both rites are done. Then the door in the far corner opens and nowhere is.
 
+## Residents
+
+One per place, in `src/residents.js` (rules) and `src/neighbours.js` (bodies). Each has exactly one rule,
+told at the start of the night, so that the places play differently and not only look different.
+
+| Place | Who | What happens | What saves you |
+| --- | --- | --- | --- |
+| House | Father | The clock strikes, 12 s later he takes one person who is alone | A friend within 6 m, a closet, the nursery |
+| Asylum | The Doctor | Seen by his lamp, chased, put to bed far away and dizzy. Never kills | Staying out of the beam, closets, the camera |
+| Catacombs | The Digger | Follows footsteps, grabs legs, kills after 6 s | Standing still or sneaking; hammering E; a friend's shove |
+| Funfair | Mr. Giggles | Comes with the ride tune, chases whoever does not dance | Dancing, which also earns 10 s of speed |
+| Garden | The Gardener | Walks to whoever carries a doll and cuts through hedges | Out-walking him, or dropping the doll (X) |
+
 ## Pressure
+
+`tests/balance.mjs` plays bots that only know what they have seen. On 2026-12-23 somebody escaped in
+26, 50, 70 and 80% of rounds with 1, 2, 4 and 6 players (10 seeds per place and size). Bots are not
+people: these numbers compare settings, they do not predict a real group. Because small groups almost
+never won before, Mother is slower for fewer than four players (0.78, 0.84, 0.92) and the nursery wants
+one doll more than there are players, at most what the map holds.
 
 `Sim` takes one number, `hard`, that scales her speed and hearing: 0.8, 1 or 1.17 from the lobby, plus
 2.5% for each night survived in a row, up to six. A running player does 4.6 m/s and a chase 4 m/s at

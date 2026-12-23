@@ -28,7 +28,13 @@ catacombs, a funfair and a hedge garden whose walls move. Mother is blind, but s
 The host picks the place and how bad it is. Each night survived in a row makes the next one slightly
 worse. Escapes unlock hats, kept in your own browser. Alone, you get two second chances.
 
+Each place has a resident with one rule: Father (house) takes whoever is alone when the clock stops,
+the Doctor (asylum) sees where his lamp points, the Digger (catacombs) feels footsteps, Mr. Giggles
+(funfair) wants you to dance, and the Gardener (garden) wants the doll you carry (X drops it).
+
 ## Check
+
+`node tests/balance.mjs [hard]` plays every place with bots that have to search, in about five seconds.
 
 `npm test` builds 300 maps and has bots play 160 rounds of the rules. It does not cover graphics,
 sound, networking or voice. More in [docs](docs/README.md).

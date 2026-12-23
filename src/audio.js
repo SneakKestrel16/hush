@@ -311,6 +311,14 @@ export class Sound {
   blink(x, z) { this.hiss('highpass', 5000, 2500, 1, 0.1, 0.25); this.tone('square', 120, 100, 0.12, 0.08); this.scrape(x, z); }
   scrape(x, z) { const o = this.at(x, 0.2, z, { ref: 3 }); this.hiss('bandpass', 500, 900, 6, 0.4, 1.6, o, 0, 0.03); this.tone('sawtooth', 170, 230, 0.35, 0.12, o, 0, 0.03, 0.1); }
   squeak(x, z) { const o = this.at(x, 1.3, z, { ref: 4 }); this.tone('sine', 700, 1500, 0.09, 0.5, o); this.tone('sine', 1500, 600, 0.14, 0.45, o, 0.09); this.hiss('lowpass', 500, 120, 1, 0.1, 0.9, o); }
+  // The residents. A clock, a trolley, moving earth, a very happy man, and shears.
+  toll(n = 0) { for (const [f, v] of [[98, 0.9], [196.5, 0.5], [247, 0.36], [331, 0.24], [523, 0.12]]) this.tone('sine', f, f * 0.995, 3.4 - f / 260, v, this.reverb, n, 0.004); this.tone('sine', 98, 97, 1.6, 0.4, null, n); }
+  tick(x, z, tock) { const o = this.at(x, 2.3, z, { ref: 5, dry: 3 }); this.hiss('bandpass', tock ? 1500 : 2300, 900, 9, 0.05, 2.6, o); this.tone('square', tock ? 310 : 430, 200, 0.03, 0.1, o); }
+  monitor(x, z) { this.tone('sine', 985, 985, 0.13, 0.16, this.at(x, 1.6, z, { ref: 5, dry: 1.4 })); this.hiss('bandpass', rand(2500, 3300), 2600, 24, 0.4, 0.9, this.at(x, 0.2, z, { ref: 4 }), 0.45, 0.15); }
+  burrow(x, z) { const o = this.at(x, 0, z, { ref: 5, dry: 2.2 }); this.hiss('lowpass', 260, 120, 1, 0.55, 2.4, o, 0, 0.12); for (let i = 0; i < 4; i++) this.hiss('bandpass', rand(500, 1400), 400, 3, 0.05, 0.9, o, rand(0, 0.45)); }
+  cackle(x, z) { const o = this.at(x, 1.8, z, { ref: 7, dry: 3.6 }); for (let i = 0, p = rand(300, 360); i < 9; i++) { this.tone('sawtooth', p * (1.5 - i * 0.05), p * (1 - i * 0.03), 0.1, 0.2, o, i * 0.13, 0.01, 0.1); this.hiss('bandpass', 1500, 900, 3, 0.09, 0.3, o, i * 0.13); } }
+  cheer(x, z) { const o = this.at(x, 1.4, z, { ref: 6, dry: 2 }); for (let i = 0; i < 26; i++) this.hiss('bandpass', rand(900, 2200), 800, 2, 0.05, rand(0.5, 1.2), o, i * 0.075 + rand(0, 0.04)); [0, 4, 7, 12].forEach((s, i) => this.tone('square', hz(s, 392), hz(s, 392), 0.16, 0.05, o, i * 0.12)); }
+  snip(x, z) { const o = this.at(x, 1.4, z, { ref: 5, dry: 1.8 }); this.hiss('bandpass', 3000, 6500, 7, 0.16, 1.4, o, 0, 0.05); this.tone('triangle', 2600, 2200, 0.09, 0.22, o, 0.16); this.hiss('highpass', 5200, 4000, 2, 0.05, 1.3, o, 0.16); }
   gasp(x, z) { const o = this.at(x, 1, z, { ref: 3 }); this.hiss('bandpass', 700, 2600, 2, 0.9, 1.6, o, 0, 0.5); }
   chicken(x, z) {
     const o = this.at(x, 0.3, z, { ref: 5 });

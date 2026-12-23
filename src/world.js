@@ -2,11 +2,14 @@
 import * as THREE from '../vendor/three.module.js';
 import { N, CELL, T, STUB, DIRS, SYMBOLS, rng, dist, centre } from './level.js';
 import * as M from './models.js';
+import { NEIGHBOURS } from './neighbours.js';
 import * as P from './props.js';
 import * as X from './surfaces.js';
 
 const SIZE = N * CELL;
-const LINES = [400, 620, 900]; // rows of pixels per quality setting; a little coarse on purpose
+const LINES = [400, 620, 900];
+const STEPS = [300, 380, 480, 620, 760]; // what 'automatic' may pick
+const START = 3; // rows of pixels per quality setting; a little coarse on purpose
 const RULES = ['SHE HEARS YOU', 'SHH', 'DO NOT RUN', 'IT ONLY MOVES WHEN YOU BLINK', 'KEEP LOOKING AT IT', 'SHE HAS NO EYES', 'SHE LIKES THE CHICKEN',
   'LIGHTS OUT WHEN YOU HEAR WINGS', 'NOISE MAKES HER DEAF', 'NIBBLES TOOK IT', 'SALT', 'FEED THE WELL'];
 
@@ -69,6 +72,7 @@ function bake(group) {
 export class World {
   constructor(canvas, quality = 1) {
     this.quality = quality;
+    Object.assign(this, { step: START, roof: STEPS.length - 1, frames: [] });
     const gl = this.gl = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFShadowMap;
@@ -97,7 +101,7 @@ export class World {
     this.camera.add(this.scareLight);
     this.buildHands();
     this.buildDust();
-    this.omens = ['#ff2a18', '#dfe8ff', '#ff9a3a', '#7dff5a'].map((color) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: X.halo(), color, transparent: true, depthTest: false, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); m.visible = false; this.scene.add(m); return m; });
+    this.omens = ['#ff2a18', '#dfe8ff', '#ff9a3a', '#7dff5a', '#d060ff'].map((color) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: X.halo(), color, transparent: true, depthTest: false, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); m.visible = false; this.scene.add(m); return m; });
     this.moon = new THREE.DirectionalLight('#a9c0ee', 0);
     this.moon.position.set(6, 9, -4);
     this.scene.add(this.moon);
@@ -238,10 +242,22 @@ export class World {
     return s;
   }
 
+  // Automatic picture: fewer pixels when frames come late, more when there is room.
+  pace(ms) {
+    if (this.quality >= 0 || ms > 250) return; // a long gap is a hidden tab, not a slow card
+    const f = this.frames; f.push(ms);
+    if (f.length < 100) return;
+    const typical = f.sort((a, b) => a - b)[60];
+    f.length = 0;
+    let to = this.step;
+    if (typical > 21 && to > 0) this.roof = --to; else if (typical < 17.5 && to < this.roof) to++;
+    if (to !== this.step) { this.step = to; this.resize(); }
+  }
+
   resize() {
     const w = innerWidth, h = Math.max(1, innerHeight);
     this.gl.setSize(w, h, false);
-    const lines = LINES[this.quality] ?? LINES[1], wide = Math.round((lines * w) / h);
+    const lines = LINES[this.quality] ?? STEPS[this.step], wide = Math.round((lines * w) / h);
     this.target.setSize(wide, lines);
     for (const q of this.halo) q.setSize(Math.ceil(wide / 4), Math.ceil(lines / 4));
     this.camera.aspect = w / h;
@@ -344,6 +360,11 @@ export class World {
     this.shade.visible = false;
     this.still = M.mannequin();
     this.pose = 0;
+    const [body, face] = NEIGHBOURS[level.place];
+    this.res = body();
+    if (this.scares.res) this.camera.remove(this.scares.res);
+    this.camera.add(this.scares.res = face());
+    this.scares.res.visible = false;
     this.moth = M.moth();
     this.thief = M.thief();
     this.items = level.items.map((q) => P.item(q.kind));
@@ -351,7 +372,7 @@ export class World {
     this.tune = P.item('music');
     this.tuneFor = 0;
     this.dolls = level.dolls.map((_, i) => M.doll(i));
-    this.actors.add(this.mother, this.shade, this.still, this.moth, this.thief, this.tune, ...this.items, ...this.circles, ...this.dolls);
+    this.actors.add(this.mother, this.shade, this.still, this.moth, this.thief, this.res, this.tune, ...this.items, ...this.circles, ...this.dolls);
     this.people = new Map();
     this.doubles = new Map();
     for (const p of roster) this.addPerson(p);
@@ -496,10 +517,14 @@ export class World {
     place(this.mother, v.mother);
     this.mother.userData.pose(t, v.mother.st, v.mother.crawl);
     // The dead see through walls. It is the one good thing about it.
-    [v.mother, v.still, v.moth, v.thief].forEach((e, i) => { const m = this.omens[i]; m.visible = !!v.dead && e.on !== false; m.position.set(e.x, 1.7, e.z); const s = 1.1 + Math.sin(t * 5 + i) * 0.15; m.scale.set(s, s, 1); });
+    [v.mother, v.still, v.moth, v.thief, v.res].forEach((e, i) => { const m = this.omens[i]; m.visible = !!v.dead && e.on !== false; m.position.set(e.x, 1.7, e.z); const s = 1.1 + Math.sin(t * 5 + i) * 0.15; m.scale.set(s, s, 1); });
     this.still.visible = v.still.on;
     place(this.still, v.still);
     if (v.still.pose !== this.pose) this.still.userData.pose(this.pose = v.still.pose);
+    this.res.visible = v.res.on;
+    place(this.res, v.res);
+    if (this.level.place === 'house') this.res.rotation.y = Math.atan2(v.me.x - v.res.x, v.me.z - v.res.z);
+    this.res.userData.pose(t, { walking: v.res.speed > 0.2, chase: ['chase', 'fetch'].includes(v.res.st), grip: v.res.st === 'grip' });
     this.moth.visible = v.moth.on;
     place(this.moth, v.moth);
     this.moth.userData.pose(t);
@@ -599,7 +624,7 @@ export class World {
     const fx = -Math.sin(v.me.yaw), fz = -Math.cos(v.me.yaw);
     let d = 6;
     for (let s = 0.5; s < d; s += 0.5) if (!this.level.sees(v.me, { x: v.me.x + fx * s, z: v.me.z + fz * s })) d = s;
-    const bodies = [v.mother, v.still, v.double, v.moth, v.thief, ...v.people.values()];
+    const bodies = [v.mother, v.still, v.double, v.moth, v.thief, v.res, ...v.people.values()];
     for (const e of bodies) {
       if (e.on === false || e.id === v.me.id || e.closet >= 0) continue;
       const dx = e.x - v.me.x, dz = e.z - v.me.z, far = Math.hypot(dx, dz);
@@ -629,10 +654,20 @@ export class World {
     this.ambient.intensity = (v.dead ? 3.2 : dark ? 0.04 : this.spec.ambient[2] * (v.hidden ? 3.5 : 1)) + v.flash * 1.6;
     if (!this.scaring) this.torch.intensity = v.torch && !dark ? 230 * this.adapt(v) * (0.94 + Math.sin(t * 31) * 0.02 + (Math.sin(t * 2.1) > 0.995 ? -0.6 : 0)) : 0;
     let i = 0;
+    if (this.level.place === 'asylum' && v.res.on) {
+      // His lamp is a real light: where it falls, he sees.
+      const s = this.beams[i++], q = v.res, dx = Math.sin(q.yaw), dz = Math.cos(q.yaw), sway = Math.sin(t * 1.3) * 0.7;
+      s.shadow.autoUpdate = true;
+      s.intensity = 260;
+      s.color.set(q.st === 'chase' ? '#ffb0a0' : '#d8fff2');
+      s.position.set(q.x + dx * 0.4, 2.05, q.z + dz * 0.4);
+      s.target.position.set(q.x + dx * 6 + dz * sway, 0.7, q.z + dz * 6 - dx * sway);
+    }
     for (const [id, p] of v.people) {
       if (id === v.me.id || i >= this.beams.length) continue;
       const s = this.beams[i++], on = p.alive && !p.out && p.l && p.closet < 0 && !dark;
       s.intensity = on ? 110 : 0;
+      s.color.set(this.torch.color);
       s.shadow.autoUpdate = on;
       if (!on) continue;
       const y = p.m === 1 ? 1 : 1.45, c = Math.cos(p.pitch), dir = [-Math.sin(p.yaw) * c, Math.sin(p.pitch), -Math.cos(p.yaw) * c];
