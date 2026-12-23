@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUSH</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #040303; color: #cfc4ae; font: 16px/1.5 "Courier New", monospace; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+  [hidden] { display: none !important; }
+  .screen { position: fixed; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 35%, #1b1210, #040303 70%); }
+  .card { width: min(560px, 100%); }
+  h1 { margin: 0; font-size: 96px; line-height: 1; letter-spacing: .22em; color: #a3170f; text-shadow: 0 0 34px #5a0a06; animation: flick 7s infinite; }
+  h2 { color: #e8dcc2; margin: 0 0 12px; }
+  .calm h1 { animation: none; }
+  @keyframes flick { 0%, 91%, 94%, 97%, 100% { opacity: 1; } 92%, 95.5% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { h1 { animation: none; } }
+  p { margin: 10px 0; }
+  .dim { color: #978c78; font-size: 14px; }
+  input[type=text] { font: inherit; width: 100%; padding: 10px 12px; background: #0c0908; color: #f0e4c8; border: 1px solid #54402f; }
+  button { font: inherit; font-weight: bold; padding: 11px 18px; background: #6d120c; color: #ffe9cf; border: 1px solid #a3271d; cursor: pointer; }
+  button:hover { background: #8f1a12; }
+  button.plain { background: #1a1411; border-color: #54402f; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid #ffd58a; outline-offset: 2px; }
+  .row { display: flex; gap: 10px; margin: 12px 0; align-items: center; }
+  .row > input[type=text] { flex: 1; }
+  label { display: block; margin: 8px 0; }
+  input[type=range] { width: 100%; accent-color: #a3170f; }
+  input[type=checkbox] { accent-color: #a3170f; }
+  .bar { height: 8px; background: #17110f; border: 1px solid #3a2c22; }
+  .bar > i { display: block; height: 100%; width: 0; background: #c9b27c; }
+  .bar > i.loud { background: #d12a1c; }
+  ul { list-style: none; padding: 0; margin: 12px 0; }
+  li { padding: 5px 0; border-bottom: 1px solid #1f1713; }
+  #error { color: #ff8371; min-height: 1.5em; }
+  #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 0 5px #000, 0 0 2px #000; }
+  #dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ffffff70; }
+  #prompt { position: absolute; left: 0; right: 0; top: 57%; text-align: center; color: #f3e6c6; }
+  #say { position: absolute; left: 8%; right: 8%; top: 22%; text-align: center; font-size: 22px; color: #f0dfbd; opacity: 0; transition: opacity .7s; white-space: pre-line; }
+  #say.on { opacity: 1; transition: opacity .1s; }
+  #count { position: absolute; left: 22px; top: 18px; }
+  #meters { position: absolute; left: 22px; bottom: 20px; width: 220px; font-size: 13px; }
+  #keys { position: absolute; right: 22px; bottom: 18px; text-align: right; font-size: 13px; color: #a99d86; white-space: pre-line; }
+  #slats { position: absolute; inset: 0; background: repeating-linear-gradient(#000 0 7vh, #0000 7.6vh 10vh, #000 10.6vh 14vh); }
+</style>
+</head>
+<body>
+<canvas id="view" hidden></canvas>
+
+<div id="hud" hidden>
+  <div id="slats" hidden></div>
+  <div id="dot"></div>
+  <div id="count"></div>
+  <div id="say" role="status"></div>
+  <div id="prompt"></div>
+  <div id="meters">
+    <span id="micword">What she hears</span><div class="bar"><i id="noise"></i></div>
+    Breath<div class="bar"><i id="breath"></i></div>
+  </div>
+  <div id="keys"></div>
+</div>
+
+<main id="menu" class="screen"><div class="card">
+  <h1>HUSH</h1>
+  <p>Up to six friends. Five lost dolls. One mother, who is blind.<br>She listens to your <b>real microphone</b>. If you scream, she comes.</p>
+  <label>Your name<input id="name" type="text" maxlength="14" autocomplete="off"></label>
+  <label><input id="echo" type="checkbox" checked> Let the house repeat things I say. Clips stay in the players' open tabs and are never saved.</label>
+  <label><input id="calm" type="checkbox"> Fewer flashes and less shaking</label>
+  <div class="row"><button id="create">Open a new house</button></div>
+  <div class="row"><input id="code" type="text" maxlength="6" placeholder="Room code" aria-label="Room code" autocomplete="off"><button id="enter" class="plain">Enter</button></div>
+  <p id="error" role="alert"></p>
+  <p class="dim">Wear headphones. Contains jumpscares, sudden loud noise and flashing light. Your browser will ask for the microphone. Players connect directly, so they can see each other's IP address.</p>
+</div></main>
+
+<main id="lobby" class="screen" hidden><div class="card">
+  <h2>Outside the house</h2>
+  <div class="row"><input id="link" type="text" readonly aria-label="Invite link"><button id="copy" class="plain">Copy link</button></div>
+  <p>Room code: <b id="roomcode"></b></p>
+  <ul id="list"></ul>
+  <p id="micstate"></p>
+  <div class="bar"><i id="level"></i></div>
+  <label>Mic sensitivity: normal talking should reach about a third<input class="sens" type="range" min="0.2" max="5" step="0.1"></label>
+  <div class="row"><button id="go">Go inside</button><span id="wait" class="dim">Waiting for the host to open the door.</span></div>
+  <p class="dim">Find the dolls and carry them back to the nursery, one each at a time. When all are in bed, the front door opens in the far corner. Then run.</p>
+</div></main>
+
+<div id="pause" class="screen" style="background:#040303d0" hidden><div class="card">
+  <h2>The house does not pause</h2>
+  <button id="resume">Go back in</button>
+  <label>Volume<input id="vol" type="range" min="0" max="1.5" step="0.05"></label>
+  <label>Brightness<input id="bright" type="range" min="0.4" max="4" step="0.1"></label>
+  <label>Mouse speed<input id="mouse" type="range" min="0.2" max="3" step="0.1"></label>
+  <label>Mic sensitivity<input class="sens" type="range" min="0.2" max="5" step="0.1"></label>
+</div></div>
+
+<main id="end" class="screen" hidden><div class="card">
+  <h2 id="verdict"></h2>
+  <p id="twist"></p>
+  <ul id="awards"></ul>
+  <div class="row"><button id="again">Go back inside</button><span id="wait2" class="dim">Waiting for the host.</span></div>
+</div></main>
+
+<script src="vendor/peerjs.min.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

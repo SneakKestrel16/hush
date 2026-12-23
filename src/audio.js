@@ -1,0 +1,393 @@
+// Every sound is made here from oscillators, noise and your friends' voices. No sound files.
+import { cellOf } from './level.js';
+
+const LULLABY = [ // Brahms, Op. 49 No. 4 (1868): [semitones above C, beats]
+  [4, .5], [4, .5], [7, 2], [4, .5], [4, .5], [7, 2], [4, .5], [7, .5], [12, 1], [11, 1], [9, 1], [9, 1], [7, 1],
+  [2, .5], [4, .5], [5, 1], [2, 1], [2, .5], [4, .5], [5, 2], [2, .5], [5, .5], [11, .5], [9, .5], [7, 1], [11, 1], [12, 3],
+];
+const hz = (semi, base = 261.6) => base * 2 ** (semi / 12);
+const rand = (a, b) => a + Math.random() * (b - a);
+
+export class Sound {
+  constructor() {
+    this.voices = new Map();
+    this.clips = new Map(); // id -> AudioBuffer[]; memory only, gone with the tab
+    this.me = { x: 0, z: 0 };
+    this.sens = 1;
+    this.level = null; // set per round, for muffling behind walls
+    this.beat = 0;
+    this.hum = 0;
+    this.humAt = 0;
+  }
+
+  // Needs a click first: browsers start audio muted.
+  async start() {
+    const ctx = this.ctx = new AudioContext();
+    this.master = ctx.createGain();
+    const limit = ctx.createDynamicsCompressor(); // screams must be loud, not harmful
+    limit.threshold.value = -10; limit.ratio.value = 20; limit.attack.value = 0.002; limit.release.value = 0.2;
+    this.master.connect(limit).connect(ctx.destination);
+
+    this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const n = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
+
+    const ir = ctx.createBuffer(2, ctx.sampleRate * 2.6, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = ir.getChannelData(c);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3.2;
+    }
+    this.reverb = ctx.createConvolver();
+    this.reverb.buffer = ir;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.35;
+    this.reverb.connect(wet).connect(this.master);
+
+    this.crush = ctx.createWaveShaper();
+    this.crush.curve = Float32Array.from({ length: 256 }, (_, i) => Math.tanh((i / 128 - 1) * 9));
+    this.crush.connect(this.master);
+
+    // The outgoing stream always exists, so a mic can be allowed, refused or muted at any time.
+    this.out = ctx.createMediaStreamDestination();
+    this.micGain = ctx.createGain();
+    this.micGain.connect(this.out);
+    this.micMeter = ctx.createAnalyser();
+    this.micMeter.fftSize = 1024;
+    this.micGain.connect(this.micMeter);
+    this.buf = new Float32Array(1024);
+    if (ctx.state === 'suspended') await ctx.resume();
+  }
+
+  async openMic() {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+      this.ctx.createMediaStreamSource(s).connect(this.micGain);
+      this.hasMic = true;
+    } catch (e) {
+      console.warn('[mic]', e.name);
+      this.hasMic = false;
+    }
+    return this.hasMic;
+  }
+
+  mute(on) { this.muted = on; this.micGain.gain.value = on ? 0 : 1; }
+
+  // 0 = silence, 1 = screaming. Mics differ wildly, hence the sensitivity slider.
+  micLevel() {
+    if (!this.hasMic || this.muted) return 0;
+    this.micMeter.getFloatTimeDomainData(this.buf);
+    let sum = 0;
+    for (const v of this.buf) sum += v * v;
+    return Math.max(0, Math.min(1, (Math.sqrt(sum / this.buf.length) * this.sens - 0.01) * 7));
+  }
+
+  // --- plumbing ---
+  setListener(x, y, z, yaw, pitch) {
+    this.me = { x, z };
+    const l = this.ctx.listener, c = Math.cos(pitch);
+    const f = [-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c];
+    if (l.positionX) {
+      l.positionX.value = x; l.positionY.value = y; l.positionZ.value = z;
+      l.forwardX.value = f[0]; l.forwardY.value = f[1]; l.forwardZ.value = f[2];
+      l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0;
+    } else { // Firefox
+      l.setPosition(x, y, z);
+      l.setOrientation(...f, 0, 1, 0);
+    }
+  }
+
+  // An open doorway passes everything; walls leave only the low end.
+  muffle(x, z) {
+    if (!this.level) return 18000;
+    const seen = cellOf(x, z) === cellOf(this.me.x, this.me.z) || this.level.sees(this.me, { x, z });
+    return seen ? 18000 : 1100;
+  }
+
+  // A place in the house to plug a sound into.
+  at(x, y, z, { ref = 2, roll = 1.3, dry = 1 } = {}) {
+    const ctx = this.ctx;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = this.muffle(x, z);
+    const pan = ctx.createPanner();
+    pan.panningModel = 'HRTF';
+    pan.distanceModel = 'inverse';
+    pan.refDistance = ref;
+    pan.rolloffFactor = roll;
+    pan.positionX.value = x; pan.positionY.value = y; pan.positionZ.value = z;
+    const g = ctx.createGain();
+    g.gain.value = dry;
+    low.connect(g).connect(pan);
+    pan.connect(this.master);
+    pan.connect(this.reverb);
+    low.move = (nx, ny, nz) => {
+      const t = ctx.currentTime;
+      pan.positionX.setTargetAtTime(nx, t, 0.05);
+      pan.positionY.setTargetAtTime(ny, t, 0.05);
+      pan.positionZ.setTargetAtTime(nz, t, 0.05);
+      low.frequency.setTargetAtTime(this.muffle(nx, nz), t, 0.1);
+    };
+    return low;
+  }
+
+  env(vol, dur, out, when = 0, attack = 0.005) {
+    const g = this.ctx.createGain(), t = this.ctx.currentTime + when;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(vol, 0.0002), t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(dur, attack + 0.01));
+    g.connect(out ?? this.master);
+    return g;
+  }
+
+  tone(type, f0, f1, dur, vol, out, when = 0, attack = 0.005, vibrato = 0) {
+    const o = this.ctx.createOscillator(), t = this.ctx.currentTime + when;
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    o.connect(this.env(vol, dur, out, when, attack));
+    if (vibrato) {
+      const v = this.ctx.createOscillator(), d = this.ctx.createGain();
+      v.frequency.value = rand(5, 7);
+      d.gain.value = f0 * vibrato;
+      v.connect(d).connect(o.frequency);
+      v.start(t); v.stop(t + dur);
+    }
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  hiss(type, f0, f1, q, dur, vol, out, when = 0, attack = 0.005) {
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), t = this.ctx.currentTime + when;
+    s.buffer = this.noiseBuf;
+    s.loop = true;
+    f.type = type;
+    f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    s.connect(f).connect(this.env(vol, dur, out, when, attack));
+    s.start(t, Math.random());
+    s.stop(t + dur + 0.05);
+  }
+
+  // --- beds that never stop ---
+  startAmbience() {
+    if (this.drone) return;
+    const ctx = this.ctx;
+    this.drone = ctx.createGain();
+    this.drone.gain.value = 0.05;
+    this.drone.connect(this.master);
+    for (const f of [36.7, 38.9, 55.3, 73.1]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), l = ctx.createOscillator(), lg = ctx.createGain();
+      o.type = f < 50 ? 'sawtooth' : 'sine';
+      o.frequency.value = f;
+      g.gain.value = 0.35;
+      l.frequency.value = rand(0.03, 0.12);
+      lg.gain.value = 0.3;
+      l.connect(lg).connect(g.gain);
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass'; low.frequency.value = 160;
+      o.connect(low).connect(g).connect(this.drone);
+      o.start(); l.start();
+    }
+    // Strings that tighten as something gets close.
+    this.dread = ctx.createGain();
+    this.dread.gain.value = 0;
+    this.dread.connect(this.reverb);
+    for (const f of [622, 659, 698, 1318, 1397]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      g.gain.value = 0.05;
+      o.connect(g).connect(this.dread);
+      o.start();
+    }
+    // Her breath.
+    this.breath = this.at(0, 2, 0, { ref: 1.6, roll: 1.8 });
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), l = ctx.createOscillator(), lg = ctx.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 2.5;
+    g.gain.value = 0.35; l.frequency.value = 0.45; lg.gain.value = 0.33;
+    this.breathRate = l.frequency;
+    l.connect(lg).connect(g.gain);
+    s.connect(f).connect(g).connect(this.breath);
+    s.start(); l.start();
+    this.hummer = this.at(0, 2, 0, { ref: 2.5, roll: 1.4 });
+  }
+
+  // Once per frame. mother = { x, z, st }; fear = 0..1
+  update(now, fear, mother) {
+    if (!this.drone) return;
+    const t = this.ctx.currentTime;
+    this.drone.gain.setTargetAtTime(0.05 + fear * 0.12, t, 0.5);
+    this.dread.gain.setTargetAtTime(mother ? fear ** 2 * 0.35 : 0, t, 0.4);
+    if (!mother) return;
+    this.breath.move(mother.x, 2.2, mother.z);
+    this.hummer.move(mother.x, 2.2, mother.z);
+    const angry = mother.st === 'hunt' || mother.st === 'wake';
+    this.breathRate.setTargetAtTime(angry ? 2.2 : 0.45, t, 0.2);
+    if (!angry && mother.st !== 'sniff' && now > this.humAt) {
+      const [semi, beats] = LULLABY[this.hum++ % LULLABY.length];
+      const len = beats * 0.85;
+      this.tone('triangle', hz(semi, 220), hz(semi, 217), len * 1.15, 0.22, this.hummer, 0, 0.09, 0.012);
+      this.tone('sine', hz(semi, 440), hz(semi, 431), len, 0.05, this.hummer, 0, 0.09, 0.02);
+      this.humAt = now + len + (this.hum % LULLABY.length ? 0 : 5);
+    }
+    if (fear > 0.25 && now > this.beat) {
+      this.beat = now + 1.05 - fear * 0.65;
+      this.tone('sine', 62, 38, 0.16, 0.25 + fear * 0.5);
+      this.tone('sine', 54, 34, 0.18, 0.2 + fear * 0.4, null, 0.17);
+    }
+  }
+
+  // --- one-shots ---
+  step(x, z, mode, mine = false) {
+    const out = this.at(x, 0.1, z, { ref: 1.2, dry: mode === 3 ? 1 : 0.5 });
+    const v = mine ? 0.35 : 0.9;
+    this.hiss('lowpass', rand(260, 420), 90, 1, 0.13, v, out);
+    this.tone('sine', rand(80, 100), 45, 0.1, v * 0.7, out);
+    if (Math.random() < 0.08) this.creak(x, z);
+  }
+  creak(x, z) { this.tone('sawtooth', rand(90, 150), rand(160, 260), rand(0.3, 0.8), 0.05, this.at(x, 0, z), 0, 0.1, 0.06); }
+  knock(x, z, n = 3) {
+    const out = this.at(x, 1.4, z, { ref: 3 });
+    for (let i = 0; i < n; i++) { this.tone('sine', 130, 55, 0.14, 1, out, i * 0.32); this.hiss('lowpass', 700, 120, 1, 0.08, 0.7, out, i * 0.32); }
+  }
+  slam(x, z) {
+    const out = this.at(x, 1.4, z, { ref: 5 });
+    this.tone('sine', 95, 28, 0.7, 1.4, out);
+    this.hiss('lowpass', 2200, 80, 0.7, 0.5, 1.4, out);
+  }
+  closet(x, z) { const o = this.at(x, 1, z); this.tone('sawtooth', 210, 330, 0.35, 0.07, o, 0, 0.05, 0.05); this.hiss('lowpass', 900, 150, 1, 0.12, 0.7, o, 0.35); }
+  giggle(x, z) {
+    const out = this.at(x, 0.4, z, { ref: 2 });
+    for (let i = 0, p = rand(560, 700); i < 6; i++) this.tone('triangle', p * (1.25 - i * 0.05), p * (0.95 - i * 0.05), 0.1, 0.3, out, i * 0.14, 0.02);
+  }
+  sob(x, z) {
+    const out = this.at(x, 1, z, { ref: 4 });
+    for (let i = 0; i < 5; i++) {
+      this.tone('sawtooth', rand(520, 640), rand(330, 420), 0.42, 0.13, out, i * 0.55, 0.05, 0.05);
+      this.tone('triangle', rand(1050, 1250), rand(700, 820), 0.4, 0.18, out, i * 0.55, 0.05, 0.05);
+    }
+  }
+  whisper(x, z) {
+    const out = this.at(x, 1.6, z, { ref: 1.2 });
+    for (let i = 0; i < 7; i++) this.hiss('bandpass', rand(1500, 4200), rand(1200, 3600), 5, rand(0.08, 0.24), 0.8, out, i * 0.17, 0.03);
+  }
+  tuck() { LULLABY.slice(0, 6).forEach(([s], i) => { this.tone('sine', hz(s, 1046), hz(s, 1044), 1.2, 0.14, this.reverb, i * 0.28); this.tone('sine', hz(s, 1050), hz(s, 1048), 0.9, 0.08, null, i * 0.28); }); }
+  pickup() { this.tone('sine', 880, 1100, 0.4, 0.12, this.reverb); }
+  notice(x, z) { const o = this.at(x, 2.2, z, { ref: 4 }); for (let i = 0; i < 14; i++) this.hiss('bandpass', rand(700, 1100), 500, 9, 0.05, 1.6, o, i * rand(0.05, 0.075)); }
+  shriek(x, z) {
+    const o = this.at(x, 2.2, z, { ref: 9, roll: 1 });
+    for (let i = 0; i < 5; i++) this.tone('sawtooth', rand(500, 800), rand(1500, 2100), 1.3, 0.35, o, 0, 0.06, 0.08);
+    this.hiss('bandpass', 1500, 3400, 1.5, 1.4, 1.6, o, 0, 0.08);
+  }
+  blink(x, z) { this.hiss('highpass', 5000, 2500, 1, 0.1, 0.25); this.tone('square', 120, 100, 0.12, 0.08); this.scrape(x, z); }
+  scrape(x, z) { const o = this.at(x, 0.2, z, { ref: 3 }); this.hiss('bandpass', 500, 900, 6, 0.4, 1.6, o, 0, 0.03); this.tone('sawtooth', 170, 230, 0.35, 0.12, o, 0, 0.03, 0.1); }
+  gasp(x, z) { const o = this.at(x, 1, z, { ref: 3 }); this.hiss('bandpass', 700, 2600, 2, 0.9, 1.6, o, 0, 0.5); }
+  chicken(x, z) {
+    const o = this.at(x, 0.3, z, { ref: 5 });
+    for (let i = 0; i < 4; i++) {
+      this.tone('sawtooth', 620, 1150, 0.13, 0.4, o, i * 0.42, 0.01);
+      this.tone('sawtooth', 1150, 480, 0.24, 0.4, o, i * 0.42 + 0.12, 0.01, 0.03);
+    }
+  }
+  honk(x, z) {
+    const o = this.at(x, 1.4, z, { ref: 4 });
+    if (Math.random() < 0.5) { this.tone('square', 233, 228, 0.35, 0.3, o); this.tone('square', 294, 288, 0.35, 0.3, o); return; }
+    for (let i = 0; i < 9; i++) this.tone('sawtooth', rand(75, 125), rand(55, 80), 0.09, 0.6, o, i * 0.065); // a classic
+  }
+  siren() { for (let i = 0; i < 4; i++) this.tone('sawtooth', 170, 420, 2.2, 0.16, this.reverb, i * 2.4, 0.8); this.scare(0.5); }
+  scare(vol = 1) {
+    for (let i = 0; i < 7; i++) this.tone('sawtooth', rand(420, 950), rand(1500, 2900), 1.5, 0.13 * vol, this.crush, 0, 0.004, 0.09);
+    this.hiss('bandpass', 2600, 900, 0.8, 1.4, 0.55 * vol, this.crush);
+    this.tone('sine', 82, 24, 1.4, 1.5 * vol);
+    this.tone('square', 1900, 2300, 0.9, 0.1 * vol, this.crush, 0.05, 0.004, 0.2);
+  }
+
+  // Uses only voices installed on this computer, so no name is ever sent to a speech server.
+  say(text) {
+    if (!('speechSynthesis' in window)) return;
+    const voice = speechSynthesis.getVoices().find((v) => v.localService && v.lang.startsWith('en'));
+    if (!voice) return;
+    const u = new SpeechSynthesisUtterance(text);
+    Object.assign(u, { voice, pitch: 0.1, rate: 0.55, volume: Math.min(1, this.master.gain.value) });
+    speechSynthesis.speak(u);
+  }
+
+  // --- voices ---
+  addVoice(id, stream) {
+    this.dropVoice(id);
+    const tag = document.createElement('audio'); // Chrome keeps a remote stream silent without one
+    tag.muted = true;
+    tag.srcObject = stream;
+    tag.play().catch(() => {});
+    const src = this.ctx.createMediaStreamSource(stream);
+    const low = this.ctx.createBiquadFilter(), high = this.ctx.createBiquadFilter(), gain = this.ctx.createGain(), pan = this.ctx.createPanner();
+    low.type = 'lowpass'; low.frequency.value = 18000;
+    high.type = 'highpass'; high.frequency.value = 20;
+    pan.panningModel = 'HRTF'; pan.refDistance = 3; pan.rolloffFactor = 1.6;
+    const wet = this.ctx.createGain();
+    wet.gain.value = 0;
+    src.connect(low).connect(high).connect(gain).connect(pan).connect(this.master);
+    pan.connect(wet).connect(this.reverb);
+    this.voices.set(id, { tag, src, stream, low, high, gain, pan, wet });
+  }
+
+  dropVoice(id) {
+    const v = this.voices.get(id);
+    if (!v) return;
+    v.tag.srcObject = null;
+    v.src.disconnect(); v.pan.disconnect(); v.wet.disconnect();
+    this.voices.delete(id);
+  }
+
+  // mode: 'flat' (lobby), 'near' (a body in the house), 'ghost' (the dead, heard by the living)
+  placeVoice(id, mode, x = 0, z = 0) {
+    const v = this.voices.get(id);
+    if (!v) return;
+    const t = this.ctx.currentTime;
+    if (mode === 'flat') { x = this.me.x; z = this.me.z - 0.1; }
+    v.pan.positionX.setTargetAtTime(x, t, 0.05);
+    v.pan.positionY.setTargetAtTime(1.6, t, 0.05);
+    v.pan.positionZ.setTargetAtTime(z, t, 0.05);
+    v.gain.gain.setTargetAtTime(mode === 'ghost' ? 0.12 : 1.3, t, 0.1);
+    v.high.frequency.setTargetAtTime(mode === 'ghost' ? 1300 : 20, t, 0.1);
+    v.low.frequency.setTargetAtTime(mode === 'near' ? this.muffle(x, z) : 18000, t, 0.1);
+    v.wet.gain.setTargetAtTime(mode === 'near' ? 0.8 : mode === 'ghost' ? 3 : 0, t, 0.1);
+  }
+
+  // Keeps a few seconds of someone talking, for the house to play back later.
+  remember(id, stream) {
+    if (this.recording || !window.MediaRecorder) return;
+    const list = this.clips.get(id) ?? [];
+    this.clips.set(id, list);
+    try {
+      const rec = new MediaRecorder(stream);
+      this.recording = true;
+      rec.ondataavailable = async (e) => {
+        try {
+          list.push(await this.ctx.decodeAudioData(await e.data.arrayBuffer()));
+          if (list.length > 6) list.splice(Math.floor(Math.random() * 5), 1);
+        } catch { /* a clip too short to decode is no loss */ }
+      };
+      rec.onstop = rec.onerror = () => { this.recording = false; };
+      rec.start();
+      setTimeout(() => rec.state !== 'inactive' && rec.stop(), rand(1600, 3200));
+    } catch (e) {
+      this.recording = false;
+      console.warn('[echo]', e.name);
+    }
+  }
+
+  echo(id, x, z) {
+    const list = this.clips.get(id);
+    if (!list?.length) { this.whisper(x, z); return; }
+    const s = this.ctx.createBufferSource();
+    s.buffer = list[Math.floor(Math.random() * list.length)];
+    s.playbackRate.value = rand(0.82, 0.98);
+    const g = this.ctx.createGain();
+    g.gain.value = 1.6;
+    s.connect(g).connect(this.at(x, 1.6, z, { ref: 3 }));
+    s.start();
+  }
+}
