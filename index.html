@@ -42,6 +42,10 @@
   #say { position: absolute; left: 8%; right: 8%; top: 22%; text-align: center; font-size: 22px; color: #f0dfbd; opacity: 0; transition: opacity .7s; white-space: pre-line; }
   #say.on { opacity: 1; transition: opacity .1s; }
   #count { position: absolute; left: 22px; top: 18px; }
+  #tasks { position: absolute; left: 22px; top: 44px; font-size: 14px; color: #b9ad94; white-space: pre-line; }
+  #held { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 14px; }
+  #page { position: absolute; left: 50%; top: 46%; width: min(420px, 80vw); transform: translate(-50%, -50%) rotate(-1.2deg); padding: 34px 38px; background: #cbbd94; color: #2a1c12; font: 19px/1.55 "Segoe Print", "Bradley Hand", cursive; text-shadow: none; box-shadow: 0 0 60px #000, inset 0 0 60px #6d5427; white-space: pre-line; }
+  select { font: inherit; padding: 8px; background: #0c0908; color: #f0e4c8; border: 1px solid #54402f; }
   #meters { position: absolute; left: 22px; bottom: 20px; width: 220px; font-size: 13px; }
   #keys { position: absolute; right: 22px; bottom: 18px; text-align: right; font-size: 13px; color: #a99d86; white-space: pre-line; }
   #slats { position: absolute; inset: 0; background: repeating-linear-gradient(#000 0 7vh, #0000 7.6vh 10vh, #000 10.6vh 14vh); }
@@ -54,6 +58,9 @@
   <div id="slats" hidden></div>
   <div id="dot"></div>
   <div id="count"></div>
+  <div id="tasks"></div>
+  <div id="held"></div>
+  <div id="page" role="status" hidden></div>
   <div id="say" role="status"></div>
   <div id="prompt"></div>
   <div id="meters">
@@ -65,7 +72,7 @@
 
 <main id="menu" class="screen"><div class="card">
   <h1>HUSH</h1>
-  <p>Up to six friends. Five lost dolls. One mother, who is blind.<br>She listens to your <b>real microphone</b>. If you scream, she comes.</p>
+  <p>Up to six friends. A house of lost dolls. One mother, who is blind.<br>She listens to your <b>real microphone</b>. If you scream, she comes.</p>
   <label>Your name<input id="name" type="text" maxlength="14" autocomplete="off"></label>
   <label><input id="echo" type="checkbox" checked> Let the house repeat things I say. Clips stay in the players' open tabs and are never saved.</label>
   <label><input id="calm" type="checkbox"> Fewer flashes and less shaking</label>
@@ -84,7 +91,7 @@
   <div class="bar"><i id="level"></i></div>
   <label>Mic sensitivity: normal talking should reach about a third<input class="sens" type="range" min="0.2" max="5" step="0.1"></label>
   <div class="row"><button id="go">Go inside</button><span id="wait" class="dim">Waiting for the host to open the door.</span></div>
-  <p class="dim">Find the dolls and carry them back to the nursery, one each at a time. When all are in bed, the front door opens in the far corner. Then run.</p>
+  <p class="dim">Find the dolls and carry them back to the nursery, one each at a time. Finish the two tasks on your list. Then the front door opens in the far corner, and you run. Every night has different tasks, monsters and rules.</p>
 </div></main>
 
 <div id="pause" class="screen" style="background:#040303d0" hidden><div class="card">
@@ -92,6 +99,7 @@
   <button id="resume">Go back in</button>
   <label>Volume<input id="vol" type="range" min="0" max="1.5" step="0.05"></label>
   <label>Brightness<input id="bright" type="range" min="0.4" max="4" step="0.1"></label>
+  <label>Picture <select id="quality"><option value="0">Crunchy (fast)</option><option value="1">Normal</option><option value="2">Sharp (needs a good graphics card)</option></select></label>
   <label>Mouse speed<input id="mouse" type="range" min="0.2" max="3" step="0.1"></label>
   <label>Mic sensitivity<input class="sens" type="range" min="0.2" max="5" step="0.1"></label>
 </div></div>

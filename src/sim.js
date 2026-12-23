@@ -1,10 +1,15 @@
 // The rules. Runs on the host only; everyone else sees its snapshots.
-import { N, CELL, cellOf, centre, dist } from './level.js';
+import { N, CELL, SYMBOLS, cellOf, centre, dist } from './level.js';
 
 export const REACH = 1.9;
 export const REVIVE_TIME = 4;
 export const CHICKEN_WAIT = 12;
 export const HAUNT_WAIT = 10;
+export const SALT_RADIUS = 1.7;
+const SALT_TIME = 40;
+const MUSIC_TIME = 11;
+const CANDLE_TIME = 75; // all three have to burn at the same moment
+const HOLD = ['revive', 'crank', 'bucket']; // things that need E held down
 const VOICE_RANGE = 17; // metres at which Mother hears a full scream
 const VOICE_FLOOR = 0.14; // quieter than this is silence
 const STEP_RANGE = [0, 0, 4, 10]; // still, crouching, walking, sprinting
@@ -24,9 +29,21 @@ export function findUse(level, state, me) {
   for (const p of state.players.values()) {
     if (p.id !== me.id && !p.alive && p.body && Math.hypot(p.bx - me.x, p.bz - me.z) < REACH) return { k: 'revive', id: p.id };
   }
-  const c = level.closets.findIndex((q) => dist(q, me) < REACH);
-  if (c >= 0 && ![...state.players.values()].some((p) => p.closet === c)) return { k: 'hide', i: c };
-  return null;
+  // Of everything within reach, the nearest wins: a dropped camera must not block a closet mid-chase.
+  let best = null, bestD = REACH;
+  const offer = (q, use) => { const d = dist(q, me); if (d < bestD) { bestD = d; best = use; } };
+  state.items.forEach((q, i) => { if (q.st === 0) offer(q, { k: level.items[i].kind === 'page' ? 'page' : 'pick', i }); });
+  level.rites.forEach(({ kind, at }, r) => {
+    const now = state.rites[r];
+    if (now.done) return;
+    at.forEach((q, i) => {
+      if (kind === 'candles' && now.st[i] > 0) return;
+      offer(q, { k: { well: 'bucket', power: 'crank', bells: 'ring', candles: 'light' }[kind], r, i });
+    });
+  });
+  level.toys.forEach((q, i) => offer(q, { k: 'toy', i }));
+  level.closets.forEach((q, i) => { if (![...state.players.values()].some((p) => p.closet === i)) offer(q, { k: 'hide', i }); });
+  return best;
 }
 
 const num = (v, lo, hi, old) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : old);
@@ -38,16 +55,23 @@ export class Sim {
     this.random = random;
     this.players = new Map();
     this.time = 0;
-    this.home = 0;
     this.finale = false;
     this.over = false;
     this.dolls = level.dolls.map((d) => ({ x: d.x, z: d.z, st: 0, by: null })); // st: 0 lying, 1 carried, 2 in bed
+    this.items = level.items.map((q) => ({ x: q.x, z: q.z, st: 0 })); // st: 0 lying, 1 gone
+    this.rites = level.rites.map((q) => ({ done: false, v: 0, st: q.at.map(() => 0) }));
+    this.salts = [];
+    this.box = null; // a music box that is playing
+    this.thunder = 20;
+    this.deaf = 0;
     ids.forEach((id, i) => this.add(id, i));
 
     const far = this.farFrom(centre(0));
     this.mother = { ...centre(far), yaw: 0, st: 'roam', goal: far, target: null, timer: 0, calm: 0 };
     this.still = { ...centre(this.farFrom(this.mother)), yaw: 0, on: false, pose: 0, timer: 150, seen: false, blink: 6 };
     this.double = { x: 0, z: 0, yaw: 0, on: false, as: null, timer: 60, lunge: 0 };
+    this.moth = { x: 0, z: 0, yaw: 0, on: false, timer: 40, dark: 0 };
+    this.thief = { x: 0, z: 0, yaw: 0, on: false, timer: 55, doll: -1, goal: 0 };
     this.echo = 45;
     this.cry = 12;
     this.blind = 0; // seconds of darkness in which nobody sees the Still One
@@ -58,7 +82,8 @@ export class Sim {
       id, x: 1.5 * CELL + ((i % 3) - 1) * 1.4, z: CELL + (i < 3 ? -0.8 : 0.8), yaw: Math.PI, pitch: 0,
       m: 0, l: true, v: 0, dn: false, e: false, alive, body: false, bx: 0, bz: 0,
       closet: -1, carry: -1, rev: 0, out: false, doomed: false, chicken: 0, haunt: 0, hold: 0,
-      stats: { loud: 0, talk: 0, run: 0, hid: 0, chickens: 0, deaths: 0, saves: 0, dolls: 0, haunts: 0 },
+      item: null, uses: 0, buff: 0, nolight: 0,
+      stats: { loud: 0, talk: 0, run: 0, hid: 0, chickens: 0, deaths: 0, saves: 0, dolls: 0, haunts: 0, rites: 0, caught: 0, pages: 0 },
     });
   }
 
@@ -66,6 +91,7 @@ export class Sim {
     const p = this.players.get(id);
     if (!p) return;
     this.drop(p);
+    if (p.item !== null) Object.assign(this.items[p.item], { st: 0, x: p.x, z: p.z });
     this.players.delete(id);
   }
 
@@ -79,7 +105,7 @@ export class Sim {
     p.pitch = num(s.pitch, -1.6, 1.6, p.pitch);
     p.m = Math.floor(num(s.m, 0, 3, 0));
     p.v = num(s.v, 0, 1, 0);
-    p.l = !!s.l; p.dn = !!s.dn; p.e = !!s.e;
+    p.l = !!s.l && p.nolight <= 0; p.dn = !!s.dn; p.e = !!s.e;
   }
 
   living() { return [...this.players.values()].filter((p) => p.alive && !p.out); }
@@ -98,6 +124,7 @@ export class Sim {
     const p = this.players.get(id);
     if (!p || p.out || this.over) return;
     if (msg.k === 'chicken') this.chicken(p);
+    if (msg.k === 'item') this.useItem(p);
     if (msg.k !== 'use') return;
     const use = findUse(this.level, this, p);
     if (!use) return;
@@ -120,6 +147,34 @@ export class Sim {
       p.z = this.level.closets[use.i].z;
       if (p.doomed) Object.assign(m, { px: p.x, pz: p.z, timer: 5 });
       this.emit({ k: 'closet', x: p.x, z: p.z });
+    } else if (use.k === 'page') {
+      this.items[use.i].st = 1;
+      p.stats.pages++;
+      this.emit({ k: 'page', id, i: use.i });
+    } else if (use.k === 'pick') {
+      const got = this.items[use.i];
+      if (p.item !== null) Object.assign(this.items[p.item], { st: 0, x: p.x, z: p.z }); // swap
+      got.st = 1;
+      p.item = use.i;
+      if (!(got.uses > 0)) got.uses = this.level.items[use.i].kind === 'camera' ? 3 : 1;
+      this.emit({ k: 'pick', id, i: use.i });
+    } else if (use.k === 'light') {
+      this.rites[use.r].st[use.i] = CANDLE_TIME;
+      this.emit({ k: 'light', x: p.x, z: p.z });
+      if (this.rites[use.r].st.every((v) => v > 0)) this.rite(use.r, p);
+    } else if (use.k === 'ring') {
+      const rite = this.rites[use.r], good = this.level.rites[use.r].order[rite.v] === use.i;
+      rite.v = good ? rite.v + 1 : 0;
+      this.emit({ k: 'bell', x: p.x, z: p.z, i: use.i, good, name: SYMBOLS[use.i] });
+      this.noise(p.x, p.z, good ? 8 : 25);
+      if (rite.v === 3) this.rite(use.r, p);
+    } else if (use.k === 'toy') {
+      if (this.toyWait > 0) return;
+      const q = this.level.toys[use.i];
+      this.toyWait = q.kind === 'gramophone' ? 14 : 3;
+      if (q.kind === 'gramophone') this.waltz = { x: q.x, z: q.z, t: 12 };
+      this.emit({ k: 'toy', kind: q.kind, x: q.x, z: q.z });
+      this.noise(q.x, q.z, 13, null, true);
     } else if (use.k === 'take') {
       p.carry = use.i;
       Object.assign(this.dolls[use.i], { st: 1, by: id });
@@ -128,20 +183,58 @@ export class Sim {
       Object.assign(this.dolls[p.carry], { st: 2, by: null });
       p.carry = -1;
       p.stats.dolls++;
-      this.home++;
       this.emit({ k: 'tuck', id, n: this.home, of: this.dolls.length });
-      if (this.home === this.dolls.length) {
-        this.finale = true;
-        this.mother.st = 'roam';
-        this.mother.goal = -1;
-        this.emit({ k: 'finale' });
-      }
+      this.checkDoor();
     }
   }
 
+  get home() { return this.dolls.filter((d) => d.st === 2).length; }
+
+  rite(i, p) {
+    this.rites[i].done = true;
+    p.stats.rites++;
+    this.emit({ k: 'rite', id: p.id, kind: this.level.rites[i].kind });
+    this.checkDoor();
+  }
+
+  checkDoor() {
+    if (this.finale || this.home < this.dolls.length || !this.rites.every((q) => q.done)) return;
+    this.finale = true;
+    this.thief.on = false;
+    Object.assign(this.mother, { st: 'roam', goal: -1 });
+    this.emit({ k: 'finale' });
+  }
+
+  useItem(p) {
+    if (!p.alive || p.closet >= 0 || p.item === null) return;
+    const it = this.items[p.item], kind = this.level.items[p.item].kind;
+    if (kind === 'pills') p.buff = 14;
+    if (kind === 'salt') this.salts.push({ x: p.x, z: p.z, t: SALT_TIME });
+    if (kind === 'music') this.box = { x: p.x, z: p.z, t: MUSIC_TIME };
+    this.emit({ k: 'item', id: p.id, kind, x: p.x, z: p.z });
+    if (kind === 'camera') this.flash(p);
+    if (--it.uses <= 0) p.item = null;
+  }
+
+  // The camera hurts everything that has eyes. Mother has none.
+  flash(p) {
+    const hit = (e, range = 9) => {
+      const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz);
+      return e.on && d < range && (-Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz) / (d || 1) > 0.7 && this.level.sees(p, e);
+    };
+    const got = [];
+    if (hit(this.still)) { Object.assign(this.still, { on: false, timer: 45 }); got.push('still'); }
+    if (hit(this.double)) { Object.assign(this.double, { on: false, timer: 60, lunge: 0 }); got.push('double'); }
+    if (hit(this.moth, 12)) { Object.assign(this.moth, { on: false, timer: 60 }); got.push('moth'); }
+    if (hit(this.thief, 12)) { this.catchThief(p); got.push('thief'); }
+    if (got.length) this.emit({ k: 'flashed', id: p.id, got });
+  }
+
+  salted(e) { return this.salts.some((s) => dist(s, e) < SALT_RADIUS); }
+
   chicken(p) {
     if (!p.alive || p.closet >= 0 || p.chicken > 0) return;
-    p.chicken = CHICKEN_WAIT;
+    p.chicken = this.level.night === 'chickens' ? 1.5 : CHICKEN_WAIT;
     p.stats.chickens++;
     const to = { x: p.x, z: p.z };
     for (let i = 0; i < 20; i++) {
@@ -162,6 +255,7 @@ export class Sim {
 
   kill(p, by) {
     this.drop(p);
+    if (p.item !== null) { Object.assign(this.items[p.item], { st: 0, x: p.x + 0.4, z: p.z }); p.item = null; }
     if (p.closet >= 0) {
       // The body falls out of the closet, where friends can reach it.
       const q = this.level.closets[p.closet];
@@ -176,10 +270,10 @@ export class Sim {
   // Mother is blind. This is the only way that she learns anything.
   noise(x, z, range, id = null, lure = false) {
     const m = this.mother;
-    if (m.calm > 0 || m.st === 'wake') return;
+    if (m.calm > 0 || m.st === 'wake' || m.st === 'charm' || this.deaf > 0) return;
     if (!this.finale && this.level.nursery.has(cellOf(x, z))) return;
     const d = Math.hypot(m.x - x, m.z - z);
-    if (d > range * (this.finale ? 1.6 : 1)) return;
+    if (d > range * (this.finale ? 1.6 : 1) * (this.level.night === 'sleeper' ? 1.35 : 1)) return;
     if (m.st === 'hunt') {
       if (lure && d < 9) Object.assign(m, { st: 'seek', goal: cellOf(x, z), px: x, pz: z, target: null });
       else if (id === m.target) Object.assign(m, { px: x, pz: z, timer: 5 });
@@ -196,11 +290,11 @@ export class Sim {
   }
 
   // Walks `e` towards a point, cell by cell. Returns false when there is no way.
-  walk(e, x, z, speed, dt) {
+  walk(e, x, z, speed, dt, blocked = this.blocked()) {
     const from = cellOf(e.x, e.z), to = cellOf(x, z);
     let tx = x, tz = z;
     if (from !== to) {
-      const n = this.level.next(from, to, this.blocked());
+      const n = this.level.next(from, to, blocked);
       if (n < 0) return false;
       // Neighbouring open cells form one clear rectangle, so the last leg can be straight.
       if (n !== to) ({ x: tx, z: tz } = centre(n));
@@ -208,6 +302,9 @@ export class Sim {
     const d = Math.hypot(tx - e.x, tz - e.z);
     if (d > 0.02) {
       const go = Math.min(1, (speed * dt) / d);
+      const on = { x: e.x + (tx - e.x) * go, z: e.z + (tz - e.z) * go };
+      // Salt keeps things out, not in: whatever stands inside already may leave.
+      if (this.salts.some((s) => dist(s, on) < SALT_RADIUS && dist(s, on) < dist(s, e))) return true;
       e.x += (tx - e.x) * go;
       e.z += (tz - e.z) * go;
       e.yaw = Math.atan2(tx - e.x, tz - e.z) || e.yaw;
@@ -225,6 +322,21 @@ export class Sim {
       this.noise(this.lure.x, this.lure.z, 16, null, true);
       this.lure = null;
     }
+    this.deaf = Math.max(0, this.deaf - dt);
+    this.toyWait = Math.max(0, (this.toyWait ?? 0) - dt);
+    if ((this.thunder -= dt) <= 0) {
+      this.thunder = this.level.night === 'storm' ? 14 + this.random() * 10 : 45 + this.random() * 45;
+      this.deaf = 5;
+      this.emit({ k: 'thunder' });
+    }
+    for (const s of this.salts) s.t -= dt;
+    this.salts = this.salts.filter((s) => s.t > 0);
+    if (this.waltz && (this.waltz.t -= dt) > 0) this.noise(this.waltz.x, this.waltz.z, 13, null, true);
+    this.rites.forEach((q, i) => {
+      if (this.level.rites[i].kind === 'candles' && !q.done) q.st = q.st.map((v) => Math.max(0, v - dt));
+    });
+    this.tickMoth(dt);
+    this.tickThief(dt);
     this.tickDolls(dt);
     this.tickMother(dt);
     this.tickStill(dt);
@@ -237,6 +349,8 @@ export class Sim {
     p.chicken = Math.max(0, p.chicken - dt);
     p.haunt = Math.max(0, p.haunt - dt);
     p.hold = Math.max(0, p.hold - dt);
+    p.buff = Math.max(0, p.buff - dt);
+    p.nolight = Math.max(0, p.nolight - dt);
     if (!p.alive || p.out) return;
     const s = p.stats;
     if (p.v > VOICE_FLOOR) {
@@ -252,8 +366,15 @@ export class Sim {
       this.emit({ k: 'out', id: p.id });
       return;
     }
-    const use = p.e ? findUse(this.level, this, p) : null;
-    if (use?.k !== 'revive') { p.rev = 0; return; }
+    const use = findUse(this.level, this, p), holding = p.e && HOLD.includes(use?.k);
+    if (use?.k === 'bucket' || (use?.k === 'crank' && holding)) {
+      const rite = this.rites[use.r];
+      if (use.k === 'crank') { rite.v += dt / 11; this.noise(p.x, p.z, 12); }
+      else if (p.v > 0.5) rite.v += dt / 2.5; // the well wants a real scream
+      else if (holding) { rite.v += dt / 14; this.noise(p.x, p.z, 9); } // or, for the shy, a rattled bucket
+      if (rite.v >= 1) this.rite(use.r, p);
+    }
+    if (!holding || use?.k !== 'revive') { p.rev = 0; return; }
     p.rev += dt;
     if (p.rev < REVIVE_TIME) return;
     p.rev = 0;
@@ -283,6 +404,13 @@ export class Sim {
     m.timer -= dt;
     const rage = this.home * 0.12 + (this.finale ? 0.35 : 0);
     const target = this.players.get(m.target);
+    if (this.box && (this.box.t -= dt) <= 0) this.box = null;
+    if (this.box && m.st !== 'charm' && dist(m, this.box) < 16) Object.assign(m, { st: 'charm', target: null });
+    if (m.st === 'charm') {
+      // Somebody is playing her song. She harms nobody while it lasts.
+      if (this.box) { if (dist(m, this.box) > 1.2) this.walk(m, this.box.x, this.box.z, 2.2, dt); return; }
+      Object.assign(m, { st: 'sniff', timer: 3 });
+    }
 
     if (m.st === 'wake') {
       if (target) m.yaw = Math.atan2(target.x - m.x, target.z - m.z);
@@ -310,7 +438,7 @@ export class Sim {
       const d = dist(m, p);
       const caught = p.closet >= 0
         ? (p.doomed && d < 2.2) || (p.v > VOICE_FLOOR && d < 3)
-        : d < 0.95 && this.level.sees(m, p);
+        : d < 0.95 && !this.salted(p) && this.level.sees(m, p);
       if (!caught) continue;
       this.kill(p, 'mother');
       Object.assign(m, { st: 'roam', goal: this.farFrom(m), target: null, calm: 7 });
@@ -343,8 +471,78 @@ export class Sim {
     });
   }
 
+  // Drawn to torches. It takes your light, not your life; the dark does the rest.
+  tickMoth(dt) {
+    const m = this.moth;
+    if (!this.level.cast.includes('moth')) return;
+    m.timer -= dt;
+    const lit = this.prey().filter((p) => p.l && p.closet < 0 && p.nolight <= 0).sort((a, b) => dist(a, m) - dist(b, m));
+    if (!m.on) {
+      if (m.timer > 0 || !lit.length) return;
+      const p = lit[Math.floor(this.random() * lit.length)];
+      const d = this.level.distances(cellOf(p.x, p.z), this.blocked());
+      const spots = [...d.keys()].filter((c) => d[c] >= 5 && d[c] <= 7);
+      if (!spots.length) return;
+      Object.assign(m, centre(spots[Math.floor(this.random() * spots.length)]), { on: true, timer: 45, dark: 0 });
+      this.emit({ k: 'wings', x: m.x, z: m.z });
+      return;
+    }
+    const p = lit.find((q) => dist(q, m) < 26);
+    m.dark = p ? 0 : m.dark + dt;
+    if (m.dark > 4 || m.timer <= 0) { Object.assign(m, { on: false, timer: 35 + this.random() * 30 }); return; }
+    if (!p) return;
+    this.walk(m, p.x, p.z, 3.3, dt);
+    if (dist(m, p) > 1.1 || !this.level.sees(m, p) || this.salted(p)) return;
+    p.nolight = 22;
+    p.l = false;
+    this.emit({ k: 'moth', id: p.id, x: p.x, z: p.z });
+    this.noise(p.x, p.z, 12);
+    Object.assign(m, { on: false, timer: 45 + this.random() * 30 });
+  }
+
+  // Nibbles. Steals dolls, even out of bed. Run it down and it lets go.
+  tickThief(dt) {
+    const t = this.thief;
+    if (!this.level.cast.includes('thief') || this.finale) return;
+    t.timer -= dt;
+    if (!t.on) {
+      if (t.timer > 0 || !this.home) return;
+      Object.assign(t, centre(this.farFrom(centre(0))), { on: true, doll: -1, timer: 90 });
+      this.emit({ k: 'snicker', x: t.x, z: t.z });
+      return;
+    }
+    const p = this.living().filter((q) => q.closet < 0).sort((a, b) => dist(a, t) - dist(b, t))[0];
+    if (p && dist(p, t) < 1.15 && this.level.sees(p, t)) { this.catchThief(p); return; }
+    if (t.doll < 0) {
+      const beds = this.dolls.findIndex((d) => d.st === 2);
+      if (beds < 0 || t.timer <= 0) { Object.assign(t, { on: false, timer: 45 }); return; }
+      const bed = { x: 2 + beds * 2.5, z: 1.5 };
+      this.walk(t, bed.x, bed.z, 3.2, dt, null);
+      if (dist(t, bed) > 0.4) return;
+      Object.assign(this.dolls[beds], { st: 3, by: 'thief' });
+      Object.assign(t, { doll: beds, goal: this.farFrom(t) });
+      this.emit({ k: 'stolen', x: t.x, z: t.z });
+      return;
+    }
+    const g = centre(t.goal);
+    this.walk(t, g.x, g.z, 3.7, dt, null);
+    Object.assign(this.dolls[t.doll], { x: t.x, z: t.z });
+    if (dist(t, g) > 0.5) return;
+    this.dolls[t.doll].st = 0;
+    Object.assign(t, { on: false, doll: -1, timer: 60 + this.random() * 40 });
+  }
+
+  catchThief(p) {
+    const t = this.thief;
+    if (t.doll >= 0) Object.assign(this.dolls[t.doll], { st: 0, by: null, x: t.x, z: t.z });
+    Object.assign(t, { on: false, doll: -1, timer: 70 + this.random() * 40 });
+    p.stats.caught++;
+    this.emit({ k: 'caught', id: p.id, x: t.x, z: t.z });
+  }
+
   tickStill(dt) {
     const s = this.still;
+    if (!this.level.cast.includes('still')) return;
     s.timer -= dt;
     s.seen = this.watched(s);
     if (!s.on) {
@@ -375,7 +573,7 @@ export class Sim {
     if (!prey) return;
     s.pose = Math.floor(this.time * 3) % 7;
     this.walk(s, prey.x, prey.z, this.blind > 0 ? 4 : 3.1, dt);
-    if (dist(s, prey) < 0.9 && this.level.sees(s, prey)) {
+    if (dist(s, prey) < 0.9 && !this.salted(prey) && this.level.sees(s, prey)) {
       this.kill(prey, 'still');
       Object.assign(s, { on: false, timer: 30 });
     }
@@ -384,6 +582,7 @@ export class Sim {
   // Something that looks like one of your friends stands in the dark and waves.
   tickDouble(dt) {
     const w = this.double;
+    if (!this.level.cast.includes('double')) return;
     w.timer -= dt;
     if (!w.on) {
       if (this.home < 2 || w.timer > 0) return;
@@ -449,6 +648,9 @@ export class Sim {
     best('deaths', 0, "Mother's favourite", (v) => `died ${v} times`);
     best('saves', 0, 'Too good for this place', (v) => `${v} friends dragged back`);
     best('dolls', 0, 'Parent of the year', (v) => `${v} dolls tucked in`);
+    best('rites', 0, 'Did the actual work', (v) => `${v} rites completed`);
+    best('caught', 0, 'Goblin wrangler', (v) => `caught Nibbles ${v} times`);
+    best('pages', 0, 'Can read', (v) => `${v} pages found`);
     best('haunts', 0, 'Worst ghost', (v) => `${v} honks from beyond`);
     this.emit({ k: 'over', out: all.filter((p) => p.out).map((p) => p.id), total: all.length, awards });
   }
@@ -462,8 +664,14 @@ export class Sim {
         id: p.id, x: r(p.x), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch), m: p.m, l: p.l, v: r(p.v), dn: p.dn,
         alive: p.alive, body: p.body, bx: r(p.bx), bz: r(p.bz), closet: p.closet, carry: p.carry, rev: r(p.rev),
         out: p.out, chicken: r(p.chicken), haunt: r(p.haunt),
+        item: p.item, uses: p.item === null ? 0 : this.items[p.item].uses, buff: r(p.buff), nolight: r(p.nolight),
       })),
       d: this.dolls.map((d) => ({ x: r(d.x), z: r(d.z), st: d.st, by: d.by })),
+      i: this.items.map((q) => ({ x: r(q.x), z: r(q.z), st: q.st })),
+      r: this.rites.map((q) => ({ done: q.done, v: r(q.v), st: q.st.map(Math.ceil) })),
+      a: this.salts.map((q) => ({ x: r(q.x), z: r(q.z), t: r(q.t) })),
+      o: { x: r(this.moth.x), z: r(this.moth.z), yaw: r(this.moth.yaw), on: this.moth.on },
+      f: { x: r(this.thief.x), z: r(this.thief.z), yaw: r(this.thief.yaw), on: this.thief.on },
       m: { x: r(m.x), z: r(m.z), yaw: r(m.yaw), st: m.st, target: m.target },
       s: { x: r(s.x), z: r(s.z), yaw: r(s.yaw), on: s.on, pose: s.pose },
       w: { x: r(w.x), z: r(w.z), yaw: r(w.yaw), on: w.on, as: w.as, lunge: w.lunge > 0 },

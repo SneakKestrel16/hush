@@ -1,21 +1,78 @@
 // Draws a round: the house, everyone in it, the lights and the picture on the screen.
 import * as THREE from '../vendor/three.module.js';
-import { N, CELL, H, T, rng, dist } from './level.js';
+import { N, CELL, H, T, STUB, DIRS, SYMBOLS, rng, dist, centre } from './level.js';
 import * as M from './models.js';
+import * as P from './props.js';
+import * as X from './surfaces.js';
 
 const SIZE = N * CELL;
-const LINES = 440; // rows of pixels: coarse on purpose, darkness hides better in it
+const LINES = [400, 620, 900]; // rows of pixels per quality setting; a little coarse on purpose
 const RULES = ['SHE HEARS YOU', 'SHH', 'DO NOT RUN', 'IT ONLY MOVES WHEN YOU BLINK', 'KEEP LOOKING AT IT', 'SHE HAS NO EYES',
-  'WHO SAID THAT', 'PUT THEM TO BED', 'HOLD YOUR BREATH IN THE CLOSET', 'SHE LIKES THE CHICKEN'];
+  'WHO SAID THAT', 'PUT THEM TO BED', 'HOLD YOUR BREATH IN THE CLOSET', 'SHE LIKES THE CHICKEN',
+  'LIGHTS OUT WHEN YOU HEAR WINGS', 'THUNDER MAKES HER DEAF', 'NIBBLES TOOK IT', 'SALT', 'FEED THE WELL'];
+
+const ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+
+// Collects shaded quads and turns them into one mesh. The shading darkens corners like real rooms.
+class Sheet {
+  constructor() { this.pos = []; this.nor = []; this.uv = []; this.col = []; this.idx = []; }
+  quad(o, u, v, n, nu, nv, uv, light) {
+    const base = this.pos.length / 3;
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const a = i / nu, b = j / nv, l = light(a, b);
+      this.pos.push(o[0] + u[0] * a + v[0] * b, o[1] + u[1] * a + v[1] * b, o[2] + u[2] * a + v[2] * b);
+      this.nor.push(...n); this.uv.push(...uv(a, b)); this.col.push(l, l, l);
+      if (i < nu && j < nv) { const k = base + j * (nu + 1) + i; this.idx.push(k, k + 1, k + nu + 2, k, k + nu + 2, k + nu + 1); }
+    }
+  }
+  mesh(material) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, list, size] of [['position', this.pos, 3], ['normal', this.nor, 3], ['uv', this.uv, 2], ['color', this.col, 3]]) g.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
+    g.setIndex(this.idx);
+    const m = new THREE.Mesh(g, material);
+    m.receiveShadow = true;
+    return m;
+  }
+}
+
+// Hundreds of small parts become one mesh per material.
+function bake(group) {
+  group.updateMatrixWorld(true);
+  const piles = new Map();
+  group.traverse((m) => {
+    if (!m.isMesh) return;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    if (!piles.has(m.material)) piles.set(m.material, []);
+    piles.get(m.material).push(g);
+    m.geometry.dispose();
+  });
+  const out = new THREE.Group();
+  for (const [material, list] of piles) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+      const all = new Float32Array(list.reduce((n, q) => n + q.attributes[name].array.length, 0));
+      let at = 0;
+      for (const q of list) { all.set(q.attributes[name].array, at); at += q.attributes[name].array.length; }
+      g.setAttribute(name, new THREE.BufferAttribute(all, size));
+    }
+    list.forEach((q) => q.dispose());
+    const m = new THREE.Mesh(g, material);
+    m.castShadow = m.receiveShadow = true;
+    out.add(m);
+  }
+  return out;
+}
 
 export class World {
-  constructor(canvas) {
+  constructor(canvas, quality = 1) {
+    this.quality = quality;
     const gl = this.gl = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
     gl.shadowMap.enabled = true;
     gl.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#010203');
-    this.scene.fog = new THREE.FogExp2('#010203', 0.06);
+    this.scene.fog = new THREE.FogExp2('#010203', 0.05);
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.05, 60);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
@@ -23,25 +80,28 @@ export class World {
     this.scene.add(this.ambient);
 
     // The number of lights never changes: adding one would recompile every shader mid-chase.
-    this.torch = this.spot(1024);
-    this.torch.position.set(0.22, -0.22, 0.05);
+    this.torch = this.spot(2048);
+    this.torch.position.set(0.2, -0.12, -0.1);
+    this.torch.map = X.cookie();
     this.torch.target.position.set(0, -0.05, -5);
     this.camera.add(this.torch, this.torch.target);
-    this.beams = Array.from({ length: 5 }, () => { const s = this.spot(256); this.scene.add(s, s.target); return s; });
+    this.beams = Array.from({ length: 5 }, () => { const s = this.spot(512); this.scene.add(s, s.target); return s; });
     this.lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight('#ffb061', 0, 10, 2); this.scene.add(l); return l; });
 
-    this.scares = { mother: M.motherHead(), still: M.mannequinHead(), double: M.personHead('#333', true) };
+    this.scares = { mother: M.motherHead(), still: M.mannequinHead(), double: M.personHead('#333333', true), moth: M.mothHead() };
     for (const s of Object.values(this.scares)) { s.visible = false; this.camera.add(s); }
     this.scareLight = new THREE.PointLight('#ffe9d8', 0, 3, 2);
     this.scareLight.position.set(0.12, -0.25, 0);
     this.camera.add(this.scareLight);
+    this.buildHands();
+    this.buildDust();
 
     this.target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.post = new THREE.ShaderMaterial({
-      uniforms: { map: { value: this.target.texture }, t: { value: 0 }, fear: { value: 0 }, dead: { value: 0 }, bright: { value: 1 }, red: { value: 0 }, black: { value: 0 } },
+      uniforms: { map: { value: this.target.texture }, t: { value: 0 }, glow: { value: null }, high: { value: 0 }, fear: { value: 0 }, dead: { value: 0 }, bright: { value: 1 }, red: { value: 0 }, black: { value: 0 } },
       vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `
-        varying vec2 u; uniform sampler2D map; uniform float t, fear, dead, bright, red, black;
+        varying vec2 u; uniform sampler2D map; uniform sampler2D glow; uniform float t, fear, high, dead, bright, red, black;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         void main() {
           vec2 d = u - .5;
@@ -49,11 +109,15 @@ export class World {
           p.x += sin(p.y * 9. + t * 3.) * .003 * fear;
           vec2 ca = d * (.004 + fear * .014);
           vec3 c = vec3(texture2D(map, p + ca).r, texture2D(map, p).g, texture2D(map, p - ca).b);
-          c = 1. - exp(-c * 1.35 * bright);
-          c = pow(c, vec3(1. / 2.2));
+          c += texture2D(glow, p).rgb * .4;
+          c *= 1.3 * bright;
+          c = (c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14); // filmic curve: soft highlights, deep blacks
+          c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
+          c = mix(c, c * vec3(.9, 1.02, 1.08), 1. - smoothstep(0., .45, c.g)); // cold shadows
+          c.rb += high * .05;
           float grey = dot(c, vec3(.3, .59, .11));
           c = mix(c, vec3(.55, .8, 1.) * grey, dead * .85);
-          c += (hash(floor(u * vec2(780., 440.)) + fract(t) * 61.) - .5) * (.07 + fear * .07);
+          c += (hash(floor(u * vec2(960., 540.)) + fract(t) * 61.) - .5) * (.045 + fear * .06);
           c *= 1. - dot(d, d) * (1.1 + fear * 1.3);
           c = mix(c, vec3(.45, 0., 0.) * (grey + .25), red);
           gl_FragColor = vec4(c * (1. - black), 1.);
@@ -65,12 +129,72 @@ export class World {
     quad.frustumCulled = false;
     this.screen.add(quad);
     this.flat = new THREE.Camera();
+    this.quad = quad;
+    const small = { type: THREE.HalfFloatType, depthBuffer: false };
+    this.halo = [new THREE.WebGLRenderTarget(16, 16, small), new THREE.WebGLRenderTarget(16, 16, small)];
+    this.blur = new THREE.ShaderMaterial({
+      uniforms: { map: { value: null }, by: { value: new THREE.Vector2() }, cut: { value: 0 } },
+      vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: `varying vec2 u; uniform sampler2D map; uniform vec2 by; uniform float cut;
+        void main() {
+          vec3 c = vec3(0.);
+          float sum = 0.;
+          for (int i = -6; i <= 6; i++) { float w = exp(-float(i * i) / 14.); c += min(max(texture2D(map, u + by * float(i)).rgb - cut, 0.), 6.) * w; sum += w; }
+          gl_FragColor = vec4(c / sum, 1.);
+        }`,
+      depthTest: false, depthWrite: false,
+    });
+    this.post.uniforms.glow.value = this.halo[1].texture;
     this.resize();
     addEventListener('resize', () => this.resize());
   }
 
+  // What you hold: a torch on the right, whatever you found on the left.
+  buildHands() {
+    const hands = this.hands = new THREE.Group(), glove = X.inHand('#a08a74');
+    const right = this.right = new THREE.Group(), left = this.left = new THREE.Group();
+    const tilt = Math.PI / 2 - 0.12;
+    const body = M.mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.24, 14), X.inHand('#8a8e96'), 0, 0, 0), head = M.mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.08, 16), X.inHand('#c8ccd4'), 0, 0.012, -0.15);
+    body.rotation.x = head.rotation.x = tilt;
+    right.add(body, head, M.mesh(M.ball(1, 12, 10), glove, 0, -0.012, 0.05, 0.045, 0.042, 0.065));
+    for (let i = 0; i < 4; i++) right.add(M.mesh(M.ball(1, 8, 6), glove, -0.012, 0.022, 0.005 + i * 0.026, 0.034, 0.013, 0.013));
+    const sleeve = M.mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.3, 12), X.inHand('#8c8468'), 0.02, -0.06, 0.24);
+    sleeve.rotation.x = Math.PI / 2 - 0.35;
+    right.add(sleeve);
+    right.position.set(0.3, -0.27, -0.5);
+    left.position.set(-0.32, -0.32, -0.55);
+    this.heldThings = Object.fromEntries(['camera', 'salt', 'music', 'pills'].map((k) => { const m = P.item(k); m.visible = false; m.rotation.y = Math.PI + 0.4; m.scale.setScalar(0.5); left.add(m); return [k, m]; }));
+    left.add(M.mesh(M.ball(1, 12, 10), glove, 0, -0.03, 0.04, 0.06, 0.04, 0.07));
+    hands.add(right, left);
+    hands.traverse((m) => { m.castShadow = false; });
+    this.camera.add(hands);
+  }
+
+  // Motes that only show where the torch falls: air you can see.
+  buildDust() {
+    const n = 700, pos = new Float32Array(n * 3).map(() => Math.random() * 9);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.dust = new THREE.Points(g, new THREE.ShaderMaterial({
+      uniforms: { cam: { value: new THREE.Vector3() }, t: { value: 0 }, lit: { value: 0 }, px: { value: 1 } },
+      vertexShader: `uniform vec3 cam; uniform float t, px; varying float a;
+        void main() {
+          vec3 p = mod(position + vec3(sin(t * .2 + position.y), t * .05, cos(t * .17 + position.x)) * .5 - cam, 9.) - 4.5;
+          vec4 v = viewMatrix * vec4(p + cam, 1.);
+          float d = length(v.xyz), c = -v.z / d;
+          a = smoothstep(.86, .97, c) * smoothstep(.3, .9, d) / (.6 + d * d * .3);
+          gl_Position = projectionMatrix * v;
+          gl_PointSize = px * (1. + position.x * .12) / max(.4, d);
+        }`,
+      fragmentShader: 'uniform float lit; varying float a; void main() { float r = length(gl_PointCoord - .5); if (r > .5) discard; gl_FragColor = vec4(vec3(1., .93, .8) * a * lit * (1. - r * 2.), 1.); }',
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.dust.frustumCulled = false;
+    this.scene.add(this.dust);
+  }
+
   spot(size) {
-    const s = new THREE.SpotLight('#fff2d6', 0, 28, 0.58, 0.7, 2);
+    const s = new THREE.SpotLight('#fff2d6', 0, 30, 0.68, 0.5, 2);
     s.castShadow = true;
     s.shadow.mapSize.set(size, size);
     s.shadow.camera.near = 0.15;
@@ -83,7 +207,9 @@ export class World {
   resize() {
     const w = innerWidth, h = Math.max(1, innerHeight);
     this.gl.setSize(w, h, false);
-    this.target.setSize(Math.round((LINES * w) / h), LINES);
+    const lines = LINES[this.quality] ?? LINES[1], wide = Math.round((lines * w) / h);
+    this.target.setSize(wide, lines);
+    for (const q of this.halo) q.setSize(Math.ceil(wide / 4), Math.ceil(lines / 4));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -96,71 +222,112 @@ export class World {
     this.actors = new THREE.Group();
     this.scene.add(house, this.actors);
 
-    const wall = new THREE.MeshLambertMaterial({ map: M.textures.wall(r) });
-    const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(CELL + T, H, T), wall, level.walls.length);
-    const o = new THREE.Object3D();
-    level.walls.forEach((w, i) => {
-      o.position.set(w.x, H / 2, w.z);
-      o.rotation.y = w.h ? 0 : Math.PI / 2;
-      o.updateMatrix();
-      walls.setMatrixAt(i, o.matrix);
-    });
-    walls.castShadow = walls.receiveShadow = true;
-    walls.frustumCulled = false;
-    house.add(walls);
+    const foggy = level.night === 'fog';
+    this.scene.fog.density = foggy ? 0.17 : 0.05;
+    for (const c of [this.scene.fog.color, this.scene.background]) c.set(foggy ? '#0a0e11' : '#010203');
 
-    for (const [tex, y, turn] of [[M.textures.floor(r, [N, N]), 0, -1], [M.textures.ceiling(r, [N, N]), H, 1]]) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.MeshLambertMaterial({ map: tex }));
-      m.rotation.x = (turn * Math.PI) / 2;
-      m.position.set(SIZE / 2, y, SIZE / 2);
-      m.receiveShadow = true;
-      house.add(m);
+    // Surfaces: one sheet per theme, seen from the inside of each cell.
+    const sheets = new Map(), sheet = (m) => { if (!sheets.has(m)) sheets.set(m, new Sheet()); return sheets.get(m); };
+    for (let c = 0; c < N * N; c++) {
+      const p = centre(c), theme = level.theme[c], shut = [0, 1, 2, 3].map((d) => !level.open(c, d)), S2 = CELL / 2;
+      for (let d = 0; d < 4; d++) {
+        if (!shut[d]) continue;
+        const [dx, dz] = DIRS[d], n = [-dx, 0, -dz], u = [n[2], 0, -n[0]], off = S2 - T / 2 - 0.004, flip = r() < 0.5;
+        const o = [p.x + dx * off - u[0] * S2, 0, p.z + dz * off - u[2] * S2];
+        // u runs from one neighbour wall to the other: find out which of them exist
+        const sideA = shut[DIRS.findIndex(([x, z]) => x === -u[0] && z === -u[2])], sideB = shut[DIRS.findIndex(([x, z]) => x === u[0] && z === u[2])];
+        sheet(X.wallMat(theme)).quad(o, u.map((q) => q * CELL), [0, H, 0], n, 10, 8, (a, b) => [flip ? 1 - a : a, b], (a, b) =>
+          (0.45 + 0.55 * ease(b / 0.22)) * (0.5 + 0.5 * ease((1 - b) / 0.25)) * (sideA ? 0.45 + 0.55 * ease((a - 0.03) / 0.2) : 1) * (sideB ? 0.45 + 0.55 * ease((0.97 - a) / 0.2) : 1));
+      }
+      const corner = (a, b) => [[a, 2], [1 - a, 0], [b, 3], [1 - b, 1]].reduce((l, [q, d]) => l * (shut[d] ? 0.4 + 0.6 * ease((q - 0.03) / 0.24) : 1), 1);
+      sheet(X.floorMat(theme)).quad([p.x - S2, 0, p.z + S2], [CELL, 0, 0], [0, 0, -CELL], [0, 1, 0], 10, 10, (a, b) => [a * 2, b * 2], (a, b) => corner(a, 1 - b));
+      sheet(X.ceilingMat()).quad([p.x - S2, H, p.z - S2], [CELL, 0, 0], [0, 0, CELL], [0, -1, 0], 10, 10, (a, b) => [a, b], corner);
     }
+    for (const [m, q] of sheets) house.add(q.mesh(m));
+
+    // The walls' own bulk: throws shadows and shows as dark trim at corners. Door frames join in.
+    const solid = new THREE.Group(), timber = X.wood('#3a281c');
+    const block = (w, h, d, x, y, z, turn) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), timber); m.position.set(x, y, z); m.rotation.y = turn ? Math.PI / 2 : 0; solid.add(m); };
+    for (const w of level.walls) block(CELL + T - 0.02, H, T - 0.02, w.x, H / 2, w.z, !w.h);
+    for (const w of level.stubs) block(STUB, H, T, w.x, H / 2, w.z, !w.h);
+    for (const f of level.frames) {
+      block(CELL, 0.42, T, f.x, H - 0.21, f.z, !f.h);
+      const open = CELL - STUB * 2;
+      block(open + 0.2, 0.12, T + 0.08, f.x, H - 0.42, f.z, !f.h);
+      for (const s of [-1, 1]) block(0.12, H - 0.42, T + 0.08, f.x + (f.h ? (s * open) / 2 : 0), (H - 0.42) / 2, f.z + (f.h ? 0 : (s * open) / 2), !f.h);
+    }
+    house.add(bake(solid));
 
     const put = (obj, p, y = 0) => { obj.position.set(p.x, y, p.z); obj.rotation.y = p.yaw; house.add(obj); return obj; };
-    for (const c of level.closets) put(M.prop('closet', 0), c);
+    const still = new THREE.Group(), stand = (p, kind = p.kind) => { const m = P.prop(kind, p.v ?? 0); m.position.set(p.x, 0, p.z); m.rotation.y = p.yaw; still.add(m); };
     this.paintings = [];
     for (const p of level.props) {
-      if (p.kind !== 'painting') { put(M.prop(p.kind, p.v), p); continue; }
+      if (p.kind !== 'painting') { stand(p); continue; }
       const seed = Math.floor(p.v * 1e6);
-      const maps = [M.textures.portrait(rng(seed), false), M.textures.portrait(rng(seed), true)];
-      const m = put(new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.9), new THREE.MeshLambertMaterial({ map: maps[0] })), p, 1.65);
+      const maps = [X.portrait(rng(seed), false), X.portrait(rng(seed), true)];
+      const m = put(new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.95), new THREE.MeshStandardMaterial({ map: maps[0], roughness: 0.35 })), p, 1.65);
       this.paintings.push({ m, maps, wrong: false });
     }
+    [...level.closets, ...level.toys, ...level.rites.flatMap((q) => q.at)].forEach((p) => stand(p));
+
+    // Nursery: a rug and one little bed for each doll.
+    this.cots = level.dolls.map((_, i) => {
+      const cot = P.prop('bed', 1);
+      cot.scale.setScalar(0.62);
+      cot.position.set(1.4 + i * ((CELL * 3 - 2.8) / Math.max(1, level.dolls.length - 1)), 0, 0.75);
+      still.add(cot);
+      return cot.position.clone();
+    });
+    house.add(bake(still));
+
+    // Parts of the rites that change.
+    this.bells = [];
+    this.flames = [];
+    level.rites.forEach((q, i) => q.at.forEach((p, k) => {
+      if (q.kind === 'bells') this.bells.push({ i: k, m: put(P.bell(SYMBOLS[k]), p), t: 9 });
+      if (q.kind === 'candles') this.flames.push({ r: i, k, x: p.x + Math.sin(p.yaw) * 0.3, z: p.z + Math.cos(p.yaw) * 0.3, m: put(P.flame(), p, 1.29) });
+    }));
+    const sign = level.rites.find((q) => q.sign);
+    if (sign) put(new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), this.inkMat(X.writing(r, sign.order.map((i, k) => `${k + 1}. ${SYMBOLS[i]}`).join('\n')))), sign.sign, 1.7);
+
+    // Windows, and the light they lay on the floor.
+    this.panes = [false, true].map((figure) => { const map = X.windowPane(figure); return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.3, roughness: 0.1 }); });
+    this.spill = new THREE.MeshBasicMaterial({ map: this.panes[0].map, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.windows = level.windows.map((p) => {
+      const m = put(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), this.panes[0]), p, 1.75);
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2), this.spill);
+      pool.rotation.set(-Math.PI / 2, p.yaw, 0, 'YXZ');
+      pool.position.set(p.x + Math.sin(p.yaw) * 1.5, 0.012, p.z + Math.cos(p.yaw) * 1.5);
+      house.add(pool);
+      return m;
+    });
     const names = roster.map((p) => p.name.toUpperCase());
     level.writing.forEach((w, i) => {
       const name = names[Math.floor(w.v * names.length)];
-      const text = i % 3 ? RULES[Math.floor(w.v * RULES.length)] : [`THAT WAS NOT ${name}`, `HELLO ${name}`, `${name} STAYS HERE`][Math.floor(i / 3) % 3];
-      const mat = new THREE.MeshLambertMaterial({ map: M.textures.writing(r, text), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-      put(new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), mat), w, 1.7);
+      const text = i % 3 ? RULES[Math.floor(w.v * 997) % RULES.length] : [`THAT WAS NOT ${name}`, `HELLO ${name}`, `${name} STAYS HERE`][Math.floor(i / 3) % 3];
+      put(new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), this.inkMat(X.writing(r, text))), w, 1.7);
     });
 
     this.bulbs = level.lamps.map((l) => {
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffcf8a' }));
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), new THREE.MeshBasicMaterial({ color: '#ffcf8a' }));
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.16, 18, 1, true), new THREE.MeshStandardMaterial({ color: '#2c3a33', roughness: 0.4, side: THREE.DoubleSide }));
+      hood.position.set(l.x, H - 0.42, l.z);
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.5, 5), new THREE.MeshBasicMaterial({ color: '#050505' }));
       bulb.position.set(l.x, H - 0.5, l.z);
       cord.position.set(l.x, H - 0.25, l.z);
-      house.add(bulb, cord);
+      house.add(bulb, cord, hood);
       return bulb;
     });
 
-    // Nursery: a rug and one little bed for each doll.
-    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.7, 28), new THREE.MeshLambertMaterial({ color: '#6b2a30' }));
+    const rug = new THREE.Mesh(new THREE.CircleGeometry(1.7, 40), new THREE.MeshStandardMaterial({ color: '#6b2a30', roughness: 1 }));
     rug.rotation.x = -Math.PI / 2;
     rug.position.set(CELL * 1.5, 0.01, CELL);
     rug.receiveShadow = true;
     house.add(rug);
-    this.cots = level.dolls.map((_, i) => {
-      const cot = M.prop('bed', 1);
-      cot.scale.setScalar(0.55);
-      cot.position.set(1.4 + i * ((CELL * 3 - 2.8) / Math.max(1, level.dolls.length - 1)), 0, 0.65);
-      house.add(cot);
-      return cot.position;
-    });
 
     // Way out: a door that is only wood until the end.
     const e = { x: SIZE - T / 2 - 0.06, z: SIZE - CELL / 2 };
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.4, 1.6), new THREE.MeshLambertMaterial({ color: '#2b1c12' }));
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.4, 1.6), X.wood('#2b1c12'));
     frame.position.set(e.x, 1.2, e.z);
     this.door = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.2), new THREE.MeshBasicMaterial({ color: '#0d0906', fog: false }));
     this.door.position.set(e.x - 0.05, 1.1, e.z);
@@ -171,12 +338,23 @@ export class World {
     this.shade = M.mother(); // a glimpse that was never there
     this.shade.visible = false;
     this.still = M.mannequin();
+    this.pose = 0;
+    this.moth = M.moth();
+    this.thief = M.thief();
+    this.items = level.items.map((q) => P.item(q.kind));
+    this.circles = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(1.6, 1.74, 60), new THREE.MeshStandardMaterial({ color: '#efeadc', transparent: true, roughness: 1, emissive: '#8a94a8', emissiveIntensity: 0.25 })); m.rotation.x = -Math.PI / 2; m.position.y = 0.02; return m; });
+    this.tune = P.item('music');
+    this.tuneFor = 0;
     this.dolls = level.dolls.map((_, i) => M.doll(i));
-    this.actors.add(this.mother, this.shade, this.still, ...this.dolls);
+    this.actors.add(this.mother, this.shade, this.still, this.moth, this.thief, this.tune, ...this.items, ...this.circles, ...this.dolls);
     this.people = new Map();
     this.doubles = new Map();
     for (const p of roster) this.addPerson(p);
     this.birds = [];
+  }
+
+  inkMat(map) {
+    return new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, roughness: 0.85 }); // matt: glare hid the bell order
   }
 
   addPerson(p) {
@@ -199,7 +377,7 @@ export class World {
     for (const g of [this.house, this.actors]) {
       if (!g) continue;
       this.scene.remove(g);
-      g.traverse((m) => { m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose(); });
+      g.traverse((m) => { m.geometry?.dispose(); if (m.material && !m.material.userData.keep) { m.material.map?.dispose(); m.material.dispose(); } });
     }
     this.house = this.actors = null;
   }
@@ -211,6 +389,9 @@ export class World {
     if (this.birds.length > 12) this.actors.remove(this.birds.shift().m);
   }
 
+  ring(i) { const b = this.bells.find((q) => q.i === i); if (b) b.t = 0; }
+  playBox(e) { this.tune.position.set(e.x, 0, e.z); this.tuneFor = 11; }
+
   scare(kind, colour) {
     this.scaring = { kind, t: 0 };
     if (kind === 'double' && colour) { this.camera.remove(this.scares.double); this.camera.add(this.scares.double = M.personHead(colour, true)); }
@@ -220,6 +401,7 @@ export class World {
   draw(v, dt) {
     const t = v.t, cam = this.camera;
     v.dt = dt;
+    if (v.sudden) this.eye = undefined;
     if (this.house) {
       cam.position.set(v.me.x, v.me.y, v.me.z);
       cam.rotation.set(v.me.pitch, v.me.yaw, v.me.roll);
@@ -232,6 +414,17 @@ export class World {
     u.red.value = v.red; u.black.value = v.black;
     this.gl.setRenderTarget(this.target);
     this.gl.render(this.scene, cam);
+    this.quad.material = this.blur;
+    const b = this.blur.uniforms, from = [this.target, this.halo[0]];
+    this.halo.forEach((to, i) => {
+      b.map.value = from[i].texture;
+      b.cut.value = i ? 0 : 1.3;
+      b.by.value.set(i ? 0 : 1.2 / to.width, i ? 1.2 / to.height : 0);
+      this.gl.setRenderTarget(to);
+      this.gl.render(this.screen, this.flat);
+    });
+    this.quad.material = this.post;
+    u.high.value = v.high;
     this.gl.setRenderTarget(null);
     this.gl.render(this.screen, this.flat);
   }
@@ -243,6 +436,31 @@ export class World {
     this.still.visible = v.still.on;
     place(this.still, v.still);
     if (v.still.pose !== this.pose) this.still.userData.pose(this.pose = v.still.pose);
+    this.moth.visible = v.moth.on;
+    place(this.moth, v.moth);
+    this.moth.userData.pose(t);
+    this.thief.visible = v.thief.on;
+    place(this.thief, v.thief);
+    this.thief.userData.pose(t, v.dolls.some((d) => d.st === 3));
+    this.items.forEach((m, i) => {
+      const q = v.items[i];
+      m.visible = !!q && q.st === 0;
+      if (m.visible) { m.position.set(q.x, 0.005, q.z); m.rotation.y = i; }
+    });
+    this.circles.forEach((m, i) => { const q = v.salts[i]; m.visible = !!q; if (q) { m.position.set(q.x, 0.02, q.z); m.material.opacity = Math.min(1, q.t / 8); } });
+    this.tuneFor -= v.dt;
+    this.tune.visible = this.tuneFor > 0;
+    for (const b of this.bells) { b.t += v.dt; b.m.userData.swing.rotation.x = Math.sin(b.t * 9) * 0.7 * Math.max(0, 1 - b.t / 3); }
+    for (const f of this.flames) {
+      f.on = v.rites[f.r]?.done || v.rites[f.r]?.st[f.k] > 0;
+      f.m.visible = f.on;
+      f.m.scale.set(1, 1 + Math.sin(t * 17 + f.k * 3) * 0.15 + Math.sin(t * 7.3 + f.k) * 0.12, 1);
+    }
+    this.hands.visible = v.living && !v.hidden && !this.scaring;
+    this.right.position.set(0.3 + Math.sin(v.bob / 2) * 0.012, -0.27 + Math.abs(Math.cos(v.bob / 2)) * 0.014, -0.5);
+    this.left.position.set(-0.32 + Math.sin(v.bob / 2) * 0.012, -0.32 - Math.abs(Math.cos(v.bob / 2)) * 0.014, -0.55);
+    this.left.visible = !!v.holding;
+    for (const k in this.heldThings) this.heldThings[k].visible = k === v.holding;
     this.shade.visible = !!v.shade;
     if (v.shade) { place(this.shade, v.shade); this.shade.userData.pose(t, 'hunt'); }
 
@@ -254,7 +472,7 @@ export class World {
       if (!m.visible) continue;
       if (lying) { m.position.set(p.bx, 0, p.bz); m.rotation.y = 0; }
       else { place(m, p); m.rotation.y += Math.PI; }
-      m.userData.pose(t, { ...p, lying, carry: p.carry >= 0 });
+      m.userData.pose(t, { ...p, lying, carry: p.carry >= 0, big: this.level.night === 'heads' });
     }
     for (const [id, m] of this.doubles) {
       m.visible = v.double.on && v.double.as === id;
@@ -267,7 +485,8 @@ export class World {
       const d = v.dolls[i];
       if (!d) return;
       m.visible = true;
-      if (d.st === 2) { const c = this.cots[i]; m.position.set(c.x, 0.33, c.z); m.rotation.set(0, 0, 0); return; }
+      if (d.st === 3) { m.position.set(v.thief.x, 0.98, v.thief.z); m.rotation.set(0, v.thief.yaw, 0); return; }
+      if (d.st === 2) { const c = this.cots[i]; m.position.set(c.x, 0.38, c.z); m.rotation.set(0, 0, 0); return; }
       if (d.st === 1) {
         const p = v.people.get(d.by);
         if (d.by === v.me.id) {
@@ -304,15 +523,33 @@ export class World {
     this.door.material.color.set(v.finale ? '#fff6e0' : '#0d0906');
   }
 
+  // Eyes adjust: whatever fills the beam up close dims it, so faces and walls keep their detail.
+  adapt(v) {
+    const fx = -Math.sin(v.me.yaw), fz = -Math.cos(v.me.yaw);
+    let d = 6;
+    for (let s = 0.5; s < d; s += 0.5) if (!this.level.sees(v.me, { x: v.me.x + fx * s, z: v.me.z + fz * s })) d = s;
+    const bodies = [v.mother, v.still, v.double, v.moth, v.thief, ...v.people.values()];
+    for (const e of bodies) {
+      if (e.on === false || e.id === v.me.id || e.closet >= 0) continue;
+      const dx = e.x - v.me.x, dz = e.z - v.me.z, far = Math.hypot(dx, dz);
+      if (far < d && (dx * fx + dz * fz) / (far || 1) > 0.85) d = Math.max(0.5, far - 0.3);
+    }
+    d /= Math.max(0.5, Math.cos(v.me.pitch));
+    if (v.me.pitch < -0.25) d = Math.min(d, 1.6 / Math.sin(-v.me.pitch));
+    const want = Math.max(0.05, Math.min(1, (d / 5) ** 1.5));
+    this.eye = (this.eye ?? want) + (want - (this.eye ?? want)) * Math.min(1, v.dt * 7);
+    return this.eye;
+  }
+
   drawLights(v, t) {
     const dark = v.dark;
-    this.ambient.intensity = v.dead ? 1.1 : dark ? 0.05 : 0.45;
-    if (!this.scaring) this.torch.intensity = v.torch && !dark ? 125 * (0.94 + Math.sin(t * 31) * 0.02 + (Math.sin(t * 2.1) > 0.995 ? -0.6 : 0)) : 0;
+    this.ambient.intensity = (v.dead ? 1.3 : dark ? 0.04 : 0.6) + v.flash * 1.6;
+    if (!this.scaring) this.torch.intensity = v.torch && !dark ? 230 * this.adapt(v) * (0.94 + Math.sin(t * 31) * 0.02 + (Math.sin(t * 2.1) > 0.995 ? -0.6 : 0)) : 0;
     let i = 0;
     for (const [id, p] of v.people) {
       if (id === v.me.id || i >= this.beams.length) continue;
       const s = this.beams[i++], on = p.alive && !p.out && p.l && p.closet < 0 && !dark;
-      s.intensity = on ? 80 : 0;
+      s.intensity = on ? 110 : 0;
       s.shadow.autoUpdate = on;
       if (!on) continue;
       const y = p.m === 1 ? 1 : 1.45, c = Math.cos(p.pitch), dir = [-Math.sin(p.yaw) * c, Math.sin(p.pitch), -Math.cos(p.yaw) * c];
@@ -320,19 +557,33 @@ export class World {
       s.target.position.set(p.x + dir[0] * 5, y + dir[1] * 5, p.z + dir[2] * 5);
     }
     for (; i < this.beams.length; i++) { this.beams[i].intensity = 0; this.beams[i].shadow.autoUpdate = false; }
-    const lit = this.level.lamps.map((l, k) => ({ l, k, d: dist(l, v.me) })).sort((a, b) => a.d - b.d);
-    const glow = lit.map(({ l, k, d }) => {
-      const flicker = k === 0 ? 0.92 + Math.sin(t * 11) * 0.04 : Math.sin(t * (13 + l.v * 9)) + Math.sin(t * 5.3 + l.v * 40) > -1.2 - l.v * 0.6 ? 1 : 0.15;
-      const g = l.on && !(dark && k) ? flicker : 0;
-      this.bulbs[k].material.color.set(v.finale ? '#ff2a18' : '#ffcf8a').multiplyScalar(0.05 + g);
-      return g * Math.max(0, 1 - d / 17); // fades with distance, so that swapping lamps never pops
+    const night = this.level.night, powered = v.rites.some((q, k) => q.done && this.level.rites[k].kind === 'power');
+    const sources = this.level.lamps.map((l, k) => {
+      const works = k === 0 || powered || (l.on && night !== 'blackout');
+      const flicker = k === 0 || powered ? 0.92 + Math.sin(t * 11 + k) * 0.04 : Math.sin(t * (13 + l.v * 9)) + Math.sin(t * 5.3 + l.v * 40) > -1.2 - l.v * 0.6 ? 1 : 0.15;
+      const g = works && !(dark && k) ? flicker : 0;
+      this.bulbs[k].material.color.set(v.finale ? '#ff2a18' : '#ffcf8a').multiplyScalar(0.05 + g * 3);
+      return { x: l.x, y: H - 0.6, z: l.z, g: g * 26, d: dist(l, v.me) };
     });
+    for (const f of this.flames) if (f.on) sources.push({ x: f.x, y: 1.45, z: f.z, g: 7 + Math.sin(t * 19 + f.k) * 1.2, d: dist(f, v.me) });
+    sources.sort((a, b) => a.d - b.d);
     this.lamps.forEach((s, k) => {
-      const near = lit[k];
-      s.intensity = near ? 20 * glow[k] : 0;
-      if (near) s.position.set(near.l.x, H - 0.6, near.l.z);
+      const q = sources[k];
+      s.intensity = q ? q.g * Math.max(0, 1 - q.d / 17) : 0; // fades with distance, so that swapping lamps never pops
+      if (q) s.position.set(q.x, q.y, q.z);
       s.color.set(v.finale ? '#ff2010' : '#ffb061');
     });
+    // Lightning. Sometimes the nearest window is not empty.
+    this.panes.forEach((m) => { m.emissiveIntensity = 0.35 + v.flash * 5; });
+    this.spill.opacity = 0.12 + v.flash * 0.85;
+    let near = null;
+    for (const w of this.windows) { w.material = this.panes[0]; if (!near || dist(w.position, v.me) < dist(near.position, v.me)) near = w; }
+    if (near && v.figure && v.flash > 0.02) near.material = this.panes[1];
+    const u = this.dust.material.uniforms;
+    u.cam.value.copy(this.camera.position);
+    u.t.value = t % 1000;
+    u.lit.value = (this.torch.intensity / 160) * (night === 'fog' ? 0.9 : 0.45);
+    u.px.value = this.target.height / 130;
   }
 
   drawScare(dt, calm) {
@@ -340,7 +591,7 @@ export class World {
     this.scareLight.intensity = 0;
     if (!s) return;
     s.t += dt;
-    const face = this.scares[s.kind], long = s.kind === 'double' ? 0.75 : 1.5, done = s.t > long;
+    const face = this.scares[s.kind], long = s.kind === 'double' || s.kind === 'moth' ? 0.75 : 1.5, done = s.t > long;
     face.visible = !done;
     this.house.visible = this.actors.visible = done;
     if (done) { this.scaring = null; return; }
@@ -349,6 +600,6 @@ export class World {
     face.rotation.set((Math.random() - 0.5) * shake * 6, (Math.random() - 0.5) * shake * 6, Math.sin(s.t * 40) * shake * 5);
     face.userData.gape(0.6 + rush * 1.2);
     this.torch.intensity = 0;
-    this.scareLight.intensity = calm || Math.random() > 0.22 ? 2.6 : 0.1;
+    this.scareLight.intensity = calm || Math.random() > 0.22 ? 1.5 : 0.08;
   }
 }

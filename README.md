@@ -1,7 +1,8 @@
 # HUSH
 
-A co-op horror game in the browser for 1 to 6 players. Find five lost dolls in a dark house and
-carry them back to the nursery. Mother is blind, but she hears your real microphone.
+A co-op horror game in the browser for 1 to 6 players. Find the lost dolls in a dark house,
+carry them back to the nursery and finish two tasks to open the front door. Tasks, monsters, rooms
+and the rules of the night change every round. Mother is blind, but she hears your real microphone.
 
 ## Play
 
@@ -16,11 +17,12 @@ carry them back to the nursery. Mother is blind, but she hears your real microph
 |---|---|
 | WASD, mouse | Move, look |
 | Shift / C | Run (loud) / sneak (silent) |
-| E | Pick up, tuck in, hide in a closet; hold to revive a friend |
+| E | Pick up, tuck in, hide, ring, light; hold to revive a friend or crank the generator |
+| R | Use the item you carry |
 | Q | Throw a squeaky chicken, which lures Mother |
 | F / G / V | Torch / dance / mute mic |
 
 ## Check
 
-`npm test` builds 300 houses and has bots play 80 rounds of the rules. It does not cover graphics,
+`npm test` builds 300 houses and has bots play 120 rounds of the rules. It does not cover graphics,
 sound, networking or voice. More in [docs](docs/README.md).

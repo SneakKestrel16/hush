@@ -1,7 +1,26 @@
 # Design
 
-The numbers live in `src/sim.js`. Bots that know where every doll is win about two rounds in three;
+The numbers live in `src/sim.js`. Bots that know where everything is win about 60% of rounds;
 difficulty for people is a guess until a group has played.
+
+## A round
+
+`Level` draws all of this from the seed:
+
+- **The night**: ordinary, storm, blackout, fog, swollen heads, endless chickens or a light-sleeping
+  Mother (`NIGHTS` in `src/level.js`).
+- **The cast**: Mother, plus two or three of the Still One, the Double, the Moth and Nibbles.
+- **Four dolls** (three on the light sleeper's night) and **two of four rites**:
+  - scream into the well: a real scream, or hold E to rattle the bucket, which is slower
+  - light three candles within 75 s of each other
+  - crank the generator for 11 s: loud, and it turns every lamp on
+  - ring three bells in the order written on a wall; a wrong bell calls Mother
+- **Rooms** with their own surfaces and furniture: ward, bathroom, library, chapel, kitchen, cellar.
+- **Things to find**: flash camera (blinds all but Mother), salt (a ring nothing crosses for 40 s),
+  music box (holds Mother for 11 s), pep pills, and diary pages with hints.
+- **Toys**: piano, toilet and gramophone. All of them attract Mother.
+
+Thunder deafens Mother for 5 s, which is the time to run or talk.
 
 ## What hunts you
 
@@ -10,13 +29,15 @@ difficulty for people is a guess until a group has played.
   and she was not already on your heels.
 - **The Still One** wakes after the first doll. It moves only while no living player looks at it,
   and sometimes it makes every torch go out for 0.45 s.
+- **The Moth** flies to torches. Put yours out until it leaves, or it eats your light for 22 s.
+- **Nibbles** steals a doll out of its bed and runs. Touch him or flash him and he drops it.
 - **The Double** appears after the second doll: a friend, with their name, waving. It does not kill.
   Its scream brings Mother.
 - **Echoes** are clips of what players said, played from somewhere they are not. Clips stay in
   memory, and only players who left the box ticked are recorded.
 - **Private scares** (steps behind you, whispers, a glimpse of Mother) differ for each player.
 
-The nursery is safe until all dolls are in bed. Then the door in the far corner opens and nowhere is.
+Only Nibbles enters the nursery until the dolls are in bed and both rites are done. Then the door in the far corner opens and nowhere is.
 
 ## Network model
 
@@ -36,7 +57,9 @@ The nursery is safe until all dolls are in bed. Then the door in the far corner 
 | `src/sim.js` | Rules and monsters (host only) |
 | `src/net.js` | Rooms, roster, voice calls |
 | `src/audio.js` | All sound, made in code, plus mic level and echoes |
-| `src/models.js`, `src/world.js` | Bodies and textures; lights and drawing |
+| `src/surfaces.js` | Painted textures, bumps and wet patches |
+| `src/models.js`, `src/props.js` | Bodies; furniture, rites and items |
+| `src/world.js` | Builds the house, lights it and draws the picture |
 | `src/main.js` | Screens, input, camera, private scares |
 
 `vendor/` holds three.js 0.188.0 and PeerJS 1.5.5 from npm, both under the MIT licence.

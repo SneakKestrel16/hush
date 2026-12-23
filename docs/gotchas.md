@@ -9,5 +9,11 @@
   in the first version. Look at a screenshot after changing `motherHead`.
 - **Chrome plays a remote voice through Web Audio only if an `<audio>` element also holds the
   stream**, hence the muted tag in `addVoice` (from memory, not retested here).
+- **The torch burns out anything close.** `World.adapt` dims it by the distance to what it hits, and
+  the things in your hands use painted light (`inHand`) because they sit inside the beam.
+- **Static furniture is baked** into one mesh per material (`bake`). Anything that moves or changes
+  must stay out of that group.
+- **Materials made with a key are shared between rounds** and marked `keep`, so `clear()` skips them.
+- **Monsters wait at (0, 0) while `on` is false.** That is inside the nursery, so check `on` first.
 - **Automatic gain is off on purpose.** With it on, a whisper and a scream look alike. Mics differ,
   so there is a sensitivity slider.

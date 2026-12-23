@@ -1,17 +1,23 @@
 // Plays the host rules without graphics: maps must be sound and bots must be able to finish.
 import assert from 'node:assert/strict';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { Level, N, CELL, cellOf, centre, dist, rng } from '../src/level.js';
 import { Sim } from '../src/sim.js';
 
-for (let seed = 1; seed <= 300; seed++) {
+const GAMES = 120, THREADS = 4;
+
+function maps() { for (let seed = 1; seed <= 300; seed++) {
   const a = new Level(seed), b = new Level(seed);
   assert.equal(JSON.stringify(a), JSON.stringify(b), 'same seed, same house');
   const reach = a.distances(a.exit, a.nursery);
   for (let c = 0; c < N * N; c++) assert.ok(reach[c] >= 0 || a.nursery.has(c), `seed ${seed}: cell ${c} cut off`);
-  assert.equal(a.dolls.length, 5);
+  assert.equal(a.dolls.length, a.night === 'sleeper' ? 3 : 4);
+  assert.equal(a.rites.length, 2);
+  for (const q of a.rites) assert.equal(q.at.length, ['candles', 'bells'].includes(q.kind) ? 3 : 1);
+  assert.ok(a.toys.length === 3 && a.windows.length >= 6);
   assert.ok(a.closets.length >= 10);
   for (const s of a.solids) assert.ok(!a.dolls.some((d) => dist(d, s) < 0.3), `seed ${seed}: doll inside furniture`);
-}
+} }
 
 // Bots sneak for dolls, tuck them in and run for the door; they talk, hide and throw chickens too.
 function play(seed, bots, careful) {
@@ -27,47 +33,59 @@ function play(seed, bots, careful) {
       let goal = null, use = false;
       const friend = [...sim.players.values()].find((q) => !q.alive && q.body);
       const loose = sim.dolls.filter((d) => d.st === 0).sort((x, y) => dist(x, p) - dist(y, p))[0];
+      const job = sim.rites.findIndex((q) => !q.done), rite = level.rites[job];
+      const jobAt = !rite ? null : rite.kind === 'bells' ? rite.at[rite.order[sim.rites[job].v]] : rite.kind === 'candles' ? rite.at[sim.rites[job].st.findIndex((v) => v <= 0)] : rite.at[0];
+      let work = false;
       if (friend) goal = { x: friend.bx, z: friend.bz };
       else if (p.carry >= 0) goal = centre(N + 1);
       else if (sim.finale) goal = centre(level.exit);
-      else if (loose) goal = loose;
+      else if (loose && !(jobAt && p.id === 'bot1')) goal = loose;
+      else if (jobAt) { goal = jobAt; work = true; }
+      else if (sim.thief.on) goal = sim.thief;
       const at = { x: p.x, z: p.z, yaw: p.yaw };
       if (goal) {
-        if (dist(goal, p) > 0.6) Sim.prototype.walk.call({ level, blocked: () => null }, at, goal.x, goal.z, careful ? 2.6 : 4.6, dt);
-        else use = true;
+        if (dist(goal, p) > (work ? 1 : 0.6)) Sim.prototype.walk.call({ level, salts: [], blocked: () => null }, at, goal.x, goal.z, careful ? 2.6 : 4.6, dt);
+        else use = !work || rite.kind === 'bells' || rite.kind === 'candles';
         if (p.carry >= 0 && level.nursery.has(cellOf(p.x, p.z))) use = true;
       }
       sim.report(p.id, {
         x: at.x, z: at.z, yaw: at.yaw + Math.PI, pitch: 0, m: careful ? 1 : 3, l: true,
-        v: random() < (careful ? 0.001 : 0.02) ? random() : 0, e: !!friend && dist(goal, p) < 1.5,
+        v: random() < (careful ? 0.001 : 0.02) ? random() : 0, e: (!!friend || work) && dist(goal, p) < 1.5,
       });
       if (use || random() < 0.002) sim.act(p.id, { k: 'use' });
       if (random() < 0.01) sim.act(p.id, { k: 'chicken' });
+      if (p.item !== null && random() < 0.01) sim.act(p.id, { k: 'item' });
     }
     sim.tick(dt);
-    for (const e of [sim.mother, sim.still, sim.double, ...sim.players.values()]) {
+    for (const e of [sim.mother, sim.still, sim.double, sim.moth, sim.thief, ...sim.players.values()]) {
       assert.ok(e.x >= 0 && e.x <= N * CELL && e.z >= 0 && e.z <= N * CELL, `seed ${seed}: out of the house`);
     }
-    if (!sim.finale) for (const e of [sim.mother, sim.still]) assert.ok(!level.nursery.has(cellOf(e.x, e.z)), `seed ${seed}: monster in the nursery`);
+    if (!sim.finale) for (const e of [sim.mother, sim.still, sim.moth].filter((q) => q.on !== false)) assert.ok(!level.nursery.has(cellOf(e.x, e.z)), `seed ${seed}: monster in the nursery`);
     JSON.parse(JSON.stringify(sim.snapshot()));
   }
   return { sim, events };
 }
 
-const seen = {};
-let wins = 0, ended = 0, time = 0;
-const games = 80;
-for (let seed = 1; seed <= games; seed++) {
-  const { sim, events } = play(seed, 1 + (seed % 5), seed % 4 !== 0);
-  for (const e of events) seen[e.k] = (seen[e.k] ?? 0) + 1;
-  ended += sim.over; time += sim.time;
-  wins += [...sim.players.values()].some((p) => p.out);
-}
-console.log({ games, ended, wins, minutes: +(time / games / 60).toFixed(1), seen });
-for (const k of ['kill', 'shriek', 'notice', 'revive', 'chicken', 'closet', 'cry', 'tuck', 'finale', 'out', 'over', 'echo', 'double', 'blink', 'honk']) {
-  assert.ok(seen[k], `never happened: ${k}`);
-}
-assert.ok(wins > 0 && wins < games, 'winnable, not free');
+if (!isMainThread) {
+  const seen = {}, rows = [];
+  for (let seed = 1 + workerData; seed <= GAMES; seed += THREADS) {
+    const { sim, events } = play(seed, 1 + (seed % 5), seed % 4 !== 0);
+    for (const e of events) seen[e.k] = (seen[e.k] ?? 0) + 1;
+    rows.push({ over: sim.over, won: [...sim.players.values()].some((p) => p.out), time: sim.time });
+  }
+  parentPort.postMessage({ seen, rows });
+} else {
+  maps();
+  const parts = await Promise.all(Array.from({ length: THREADS }, (_, i) => new Promise((ok, bad) => {
+    new Worker(new URL(import.meta.url), { workerData: i }).on('message', ok).on('error', bad);
+  })));
+  const seen = {}, rows = parts.flatMap((q) => q.rows);
+  for (const q of parts) for (const k in q.seen) seen[k] = (seen[k] ?? 0) + q.seen[k];
+  const wins = rows.filter((q) => q.won).length;
+  console.log({ games: GAMES, ended: rows.filter((q) => q.over).length, wins, minutes: +(rows.reduce((n, q) => n + q.time, 0) / GAMES / 60).toFixed(1), seen });
+  for (const k of ['kill', 'shriek', 'notice', 'revive', 'chicken', 'closet', 'cry', 'tuck', 'finale', 'out', 'over', 'echo', 'double', 'blink', 'honk',
+    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'flashed']) assert.ok(seen[k], `never happened: ${k}`);
+  assert.ok(wins > GAMES * 0.15 && wins < GAMES * 0.9, 'winnable, not free');
 
 // Garbage from a peer must not reach the rules.
 const s = new Sim(new Level(1), ['a'], () => {});
@@ -75,3 +93,4 @@ s.report('a', { x: 'NaN', z: Infinity, yaw: null, v: 99, m: -5 });
 const p = s.players.get('a');
 assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z) && p.yaw === Math.PI && p.v === 1 && p.m === 0);
 console.log('ok');
+}

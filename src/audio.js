@@ -211,21 +211,42 @@ export class Sound {
     l.connect(lg).connect(g.gain);
     s.connect(f).connect(g).connect(this.breath);
     s.start(); l.start();
+    // Rain on the roof, and wings that are silent until there is something to carry them.
+    const loop = (type, freq, q, vol, to) => {
+      const n = ctx.createBufferSource(), b = ctx.createBiquadFilter(), k = ctx.createGain();
+      n.buffer = this.noiseBuf; n.loop = true;
+      b.type = type; b.frequency.value = freq; b.Q.value = q;
+      k.gain.value = vol;
+      n.connect(b).connect(k).connect(to);
+      n.start();
+      return k;
+    };
+    this.rain = loop('bandpass', 900, 0.4, 0.022, this.master);
+    this.wingsAt = this.at(0, 2, 0, { ref: 2.5, roll: 1.3 });
+    this.wings = ctx.createGain();
+    this.wings.gain.value = 0;
+    this.wings.connect(this.wingsAt);
+    const beat = loop('lowpass', 420, 1, 0.5, this.wings), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.type = 'triangle'; lfo.frequency.value = 17; depth.gain.value = 0.5;
+    lfo.connect(depth).connect(beat.gain);
+    lfo.start();
     this.hummer = this.at(0, 2, 0, { ref: 2.5, roll: 1.4 });
   }
 
   // Once per frame. mother = { x, z, st }; fear = 0..1
-  update(now, fear, mother) {
+  update(now, fear, mother, moth) {
     if (!this.drone) return;
     const t = this.ctx.currentTime;
     this.drone.gain.setTargetAtTime(0.05 + fear * 0.12, t, 0.5);
     this.dread.gain.setTargetAtTime(mother ? fear ** 2 * 0.35 : 0, t, 0.4);
+    this.wings.gain.setTargetAtTime(mother && moth?.on ? 1.6 : 0, t, 0.3);
     if (!mother) return;
+    if (moth?.on) this.wingsAt.move(moth.x, 2, moth.z);
     this.breath.move(mother.x, 2.2, mother.z);
     this.hummer.move(mother.x, 2.2, mother.z);
     const angry = mother.st === 'hunt' || mother.st === 'wake';
     this.breathRate.setTargetAtTime(angry ? 2.2 : 0.45, t, 0.2);
-    if (!angry && mother.st !== 'sniff' && now > this.humAt) {
+    if (!angry && !['sniff', 'charm'].includes(mother.st) && now > this.humAt) {
       const [semi, beats] = LULLABY[this.hum++ % LULLABY.length];
       const len = beats * 0.85;
       this.tone('triangle', hz(semi, 220), hz(semi, 217), len * 1.15, 0.22, this.hummer, 0, 0.09, 0.012);
@@ -296,6 +317,45 @@ export class Sound {
     if (Math.random() < 0.5) { this.tone('square', 233, 228, 0.35, 0.3, o); this.tone('square', 294, 288, 0.35, 0.3, o); return; }
     for (let i = 0; i < 9; i++) this.tone('sawtooth', rand(75, 125), rand(55, 80), 0.09, 0.6, o, i * 0.065); // a classic
   }
+  thunder(storm) {
+    const v = storm ? 1 : 0.7;
+    this.hiss('lowpass', 3000, 60, 0.6, 3.6, 1.1 * v, this.reverb, 0.35, 0.02);
+    this.hiss('lowpass', 380, 40, 0.8, 5, 1.6 * v, null, 0.4, 0.05);
+    this.tone('sine', 58, 24, 3, 0.8 * v, null, 0.42, 0.03);
+  }
+  snicker(x, z) { const o = this.at(x, 0.6, z, { ref: 5 }); for (let i = 0; i < 8; i++) this.tone('square', rand(700, 900) - i * 30, rand(420, 560), 0.07, 0.17, o, i * 0.1, 0.01); }
+  bell(x, z, i, good) {
+    const o = this.at(x, 1.5, z, { ref: 6, roll: 1 }), f = [392, 523, 659][i];
+    for (const [k, v, d] of [[1, 0.5, 3], [2.01, 0.3, 2.2], [2.76, 0.24, 1.6], [5.4, 0.12, 0.8]]) this.tone('sine', f * k * (good ? 1 : 0.94), f * k * (good ? 1 : 0.8), d, v, o);
+  }
+  crank(x, z) { const o = this.at(x, 0.7, z, { ref: 3 }); for (let i = 0; i < 4; i++) this.hiss('bandpass', 380 + (i % 2) * 260, 240, 5, 0.09, 1.3, o, i * 0.1); this.tone('sawtooth', 46, 62, 0.42, 0.5, o); }
+  bucket(x, z) { const o = this.at(x, 0.8, z, { ref: 2 }); this.tone('sine', 300, 130, 0.25, 0.5, o); this.hiss('bandpass', 1200, 500, 3, 0.2, 0.7, o, 0.1); this.tone('sine', 420, 900, 0.09, 0.25, this.reverb, 0.45); }
+  flash(x, z) { const o = this.at(x, 1.4, z); this.hiss('highpass', 5200, 3000, 1, 0.06, 1.2, o); this.tone('sine', 1400, 7600, 1.8, 0.07, o, 0.08, 0.3); }
+  strike(x, z) { this.hiss('bandpass', 3400, 1500, 1.5, 0.5, 0.8, this.at(x, 1.3, z), 0, 0.03); }
+  rustle() { for (let i = 0; i < 4; i++) this.hiss('highpass', rand(2400, 4600), 2200, 1, 0.09, 0.16, null, i * 0.07, 0.02); }
+  rattle() { for (let i = 0; i < 6; i++) this.hiss('bandpass', rand(2500, 4200), 2000, 6, 0.04, 0.6, null, i * 0.05); }
+  pour(x, z) { this.hiss('highpass', 4200, 5600, 0.7, 1.1, 0.35, this.at(x, 0.3, z), 0, 0.15); }
+  musicBox(x, z) {
+    const o = this.at(x, 0.2, z, { ref: 4 });
+    let t = 0;
+    for (const [s, b] of LULLABY) { if (t > 10) break; this.tone('sine', hz(s, 1046), hz(s, 1044), 1, 0.4, o, t); this.tone('sine', hz(s, 3140), hz(s, 3130), 0.25, 0.09, o, t); t += b * 0.5; }
+  }
+  piano(x, z) {
+    const o = this.at(x, 1, z, { ref: 5 }), key = (s, at, d = 1.4) => { this.tone('triangle', hz(s), hz(s, 260), d, 0.4, o, at); this.tone('sine', hz(s, 524), hz(s, 520), d * 0.5, 0.14, o, at); };
+    if (Math.random() < 0.4) for (const s of [-13, -12, -11, -7, -6, 0, 1]) key(s, 0, 2.6); // sat on it
+    else [0, 0, 7, 7, 9, 9, 6].forEach((s, i) => key(s, i * 0.32)); // Twinkle Twinkle, one wrong note
+  }
+  flush(x, z) { const o = this.at(x, 0.6, z, { ref: 4 }); this.hiss('bandpass', 700, 260, 1, 2.8, 1.6, o, 0, 0.25); this.tone('sine', 190, 70, 0.8, 0.4, o, 2.2, 0.1, 0.1); }
+  waltz(x, z) {
+    const o = this.at(x, 1.5, z, { ref: 6, roll: 1 }), low = [0, -5, 0, -5, 5, 0, -5, 0], top = [16, 14, 12, 7, 9, 12, 11, 12];
+    for (let i = 0; i < 8; i++) {
+      this.tone('triangle', hz(low[i], 130), hz(low[i], 127), 0.4, 0.4, o, i * 1.5);
+      for (const b of [0.5, 1]) for (const s of [4, 7]) this.tone('square', hz(low[i] + s, 261), hz(low[i] + s, 258), 0.22, 0.07, o, i * 1.5 + b);
+      this.tone('sawtooth', hz(top[i], 261), hz(top[i], 256), 1.3, 0.13, o, i * 1.5, 0.05, 0.025);
+    }
+    this.hiss('highpass', 3000, 3000, 1, 12, 0.07, o, 0, 0.1);
+  }
+  rite() { [0, 3, 7, 12].forEach((s, i) => this.tone('sine', hz(s, 196), hz(s, 196), 2.4, 0.2, this.reverb, i * 0.16, 0.05)); this.tone('sine', 49, 40, 2.5, 0.8); }
   siren() { for (let i = 0; i < 4; i++) this.tone('sawtooth', 170, 420, 2.2, 0.16, this.reverb, i * 2.4, 0.8); this.scare(0.5); }
   scare(vol = 1) {
     for (let i = 0; i < 7; i++) this.tone('sawtooth', rand(420, 950), rand(1500, 2900), 1.5, 0.13 * vol, this.crush, 0, 0.004, 0.09);
