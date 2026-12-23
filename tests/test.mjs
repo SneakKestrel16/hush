@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { Level, N, CELL, cellOf, centre, dist, rng } from '../src/level.js';
+import { PLACES } from '../src/places.js';
 import { Sim } from '../src/sim.js';
 
-const GAMES = 120, THREADS = 4;
+const GAMES = 160, THREADS = 4;
 
+const tally = {};
 function maps() { for (let seed = 1; seed <= 300; seed++) {
   const a = new Level(seed), b = new Level(seed);
   assert.equal(JSON.stringify(a), JSON.stringify(b), 'same seed, same house');
@@ -14,7 +16,17 @@ function maps() { for (let seed = 1; seed <= 300; seed++) {
   assert.equal(a.dolls.length, a.night === 'sleeper' ? 3 : 4);
   assert.equal(a.rites.length, 2);
   for (const q of a.rites) assert.equal(q.at.length, ['candles', 'bells'].includes(q.kind) ? 3 : 1);
-  assert.ok(a.toys.length === 3 && a.windows.length >= 6);
+  assert.ok(a.toys.length === 3 && a.windows.length >= (a.spec.windows ? 6 : 0));
+  assert.ok(a.rooms.length >= 4, `seed ${seed}: ${a.place} has ${a.rooms.length} rooms`);
+  assert.ok(a.props.length >= 25 && a.lamps.some((l) => l.on));
+  tally[a.place] = (tally[a.place] ?? 0) + 1;
+  for (let k = 0; k < 6 && a.spec.shifts; k++) {
+    const edges = a.shuffleWalls(rng(seed + k));
+    assert.ok(edges.length, `seed ${seed}: hedges stuck`);
+    b.apply(edges);
+    assert.deepEqual([a.east, a.south, a.walls], [b.east, b.south, b.walls], 'hedges agree on every peer');
+    assert.ok(a.distances(a.exit, a.nursery).every((v, c) => v >= 0 || a.nursery.has(c)), `seed ${seed}: hedges cut something off`);
+  }
   assert.ok(a.closets.length >= 10);
   for (const s of a.solids) assert.ok(!a.dolls.some((d) => dist(d, s) < 0.3), `seed ${seed}: doll inside furniture`);
 } }
@@ -71,21 +83,35 @@ if (!isMainThread) {
   for (let seed = 1 + workerData; seed <= GAMES; seed += THREADS) {
     const { sim, events } = play(seed, 1 + (seed % 5), seed % 4 !== 0);
     for (const e of events) seen[e.k] = (seen[e.k] ?? 0) + 1;
-    rows.push({ over: sim.over, won: [...sim.players.values()].some((p) => p.out), time: sim.time });
+    rows.push({ over: sim.over, place: sim.level.place, won: [...sim.players.values()].some((p) => p.out), time: sim.time });
   }
   parentPort.postMessage({ seen, rows });
 } else {
   maps();
+  assert.equal(Object.keys(tally).length, Object.keys(PLACES).length);
+  assert.equal(new Level(5, 'garden').place, 'garden');
+  assert.ok(PLACES[new Level(5, 'constructor').place], 'a made-up place falls back to a real one');
   const parts = await Promise.all(Array.from({ length: THREADS }, (_, i) => new Promise((ok, bad) => {
     new Worker(new URL(import.meta.url), { workerData: i }).on('message', ok).on('error', bad);
   })));
   const seen = {}, rows = parts.flatMap((q) => q.rows);
   for (const q of parts) for (const k in q.seen) seen[k] = (seen[k] ?? 0) + q.seen[k];
   const wins = rows.filter((q) => q.won).length;
+  for (const k in PLACES) { const q = rows.filter((x) => x.place === k); console.log(k.padEnd(10), `${tally[k]} maps`, `${q.filter((x) => x.won).length} of ${q.length} won`); }
   console.log({ games: GAMES, ended: rows.filter((q) => q.over).length, wins, minutes: +(rows.reduce((n, q) => n + q.time, 0) / GAMES / 60).toFixed(1), seen });
   for (const k of ['kill', 'shriek', 'notice', 'revive', 'chicken', 'closet', 'cry', 'tuck', 'finale', 'out', 'over', 'echo', 'double', 'blink', 'honk',
-    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'flashed']) assert.ok(seen[k], `never happened: ${k}`);
+    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'shift']) assert.ok(seen[k], `never happened: ${k}`);
   assert.ok(wins > GAMES * 0.15 && wins < GAMES * 0.9, 'winnable, not free');
+
+  // The camera blinds what has eyes and is in front of it.
+  const shot = [], c = new Sim(new Level(1, 'asylum'), ['a'], (e) => shot.push(e.k)), q = c.players.get('a');
+  q.item = c.level.items.findIndex((i) => i.kind === 'camera');
+  c.items[q.item].uses = 2;
+  Object.assign(c.moth, { on: true, x: q.x, z: q.z + 2 });
+  q.yaw = 0; c.act('a', { k: 'item' });
+  assert.ok(c.moth.on, 'behind the camera');
+  q.yaw = Math.PI; c.act('a', { k: 'item' });
+  assert.ok(!c.moth.on && shot.includes('flashed') && q.item === null);
 
 // Garbage from a peer must not reach the rules.
 const s = new Sim(new Level(1), ['a'], () => {});

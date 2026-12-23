@@ -328,6 +328,7 @@ export class Sim {
       this.thunder = this.level.night === 'storm' ? 14 + this.random() * 10 : 45 + this.random() * 45;
       this.deaf = 5;
       this.emit({ k: 'thunder' });
+      if (this.level.spec.shifts) this.emit({ k: 'shift', edges: this.level.shuffleWalls(this.random) });
     }
     for (const s of this.salts) s.t -= dt;
     this.salts = this.salts.filter((s) => s.t > 0);

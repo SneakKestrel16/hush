@@ -1,29 +1,20 @@
 // The map. Pure data and maths, no graphics: every peer builds the same house from the host's seed.
+import { PLACES, FURNITURE, GIRTH, layout } from './places.js';
+
 export const N = 11; // cells per side
 export const CELL = 4; // metres per cell
-export const H = 3; // ceiling height
 export const T = 0.24; // wall thickness
 export const STUB = 0.7; // how far a door frame reaches in from each side
-export const THEMES = ['hall', 'nursery', 'ward', 'bath', 'library', 'chapel', 'kitchen', 'cellar'];
 export const SYMBOLS = ['MOON', 'HAND', 'EYE'];
 // What makes tonight different. One is drawn for every round.
 export const NIGHTS = {
   plain: ['An ordinary night', 'As far as these go.'],
-  storm: ['The storm', 'She cannot hear you through the thunder. Move then.'],
+  storm: ['The storm', 'It will be loud tonight, and noise makes her deaf. Move then.'],
   blackout: ['The blackout', 'No lamps until somebody starts the generator.'],
-  fog: ['The fog', 'It came in under the door.'],
+  fog: ['The fog', 'You will hear her before you see her.'],
   heads: ['The swelling', 'Nobody talk about the heads.'],
   chickens: ['Poultry night', 'The chickens do not run out.'],
   sleeper: ['The light sleeper', 'Fewer dolls. Better ears.'],
-};
-const FURNITURE = {
-  hall: ['chair', 'clock', 'crate', 'plant', 'dresser'],
-  ward: ['bed', 'bed', 'wheelchair', 'drip', 'curtain'],
-  bath: ['tub', 'sink', 'sink', 'curtain'],
-  library: ['shelf', 'shelf', 'shelf', 'desk', 'globe'],
-  chapel: ['pew', 'pew', 'statue', 'candelabra'],
-  kitchen: ['stove', 'fridge', 'table', 'hooks'],
-  cellar: ['barrel', 'crate', 'crate', 'pipes', 'cage'],
 };
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
@@ -46,10 +37,13 @@ export const centre = (c) => ({ x: ((c % N) + 0.5) * CELL, z: (Math.floor(c / N)
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Level {
-  constructor(seed) {
+  constructor(seed, place = null) {
     this.seed = seed;
     const r = rng(seed);
     const pick = (list) => list[Math.floor(r() * list.length)];
+    const drawn = pick(Object.keys(PLACES));
+    this.place = Object.hasOwn(PLACES, place ?? '') ? place : drawn;
+    const spec = this.spec = PLACES[this.place];
     const shuffled = (list) => {
       const out = [...list];
       for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
@@ -60,33 +54,13 @@ export class Level {
     this.cast = shuffled(['still', 'double', 'moth', 'thief']).slice(0, r() < 0.5 ? 2 : 3);
     this.east = new Uint8Array(N * N); // 1 = open to the cell on the east
     this.south = new Uint8Array(N * N);
+    this.moved = []; // for players who join late
 
-    // Maze first, so that every cell can be reached.
-    const seen = new Set([0]);
-    const stack = [0];
-    while (stack.length) {
-      const c = stack[stack.length - 1];
-      const next = DIRS.map(([dx, dy]) => this.step(c, dx, dy)).filter((n) => n >= 0 && !seen.has(n));
-      if (!next.length) { stack.pop(); continue; }
-      const n = pick(next);
-      this.setOpen(c, n);
-      seen.add(n);
-      stack.push(n);
-    }
-
-    // Rooms: rectangles with the inner walls knocked out. The first is the nursery.
+    // The first room is always the nursery; the place decides the rest.
     this.room = new Int8Array(N * N).fill(-1);
     this.rooms = [];
     this.carve(0, 0, 3, 2);
-    for (let i = 0; i < 40 && this.rooms.length < 10; i++) {
-      const w = 2 + Math.floor(r() * 2), h = 2 + Math.floor(r() * 2);
-      this.carve(Math.floor(r() * (N - w + 1)), Math.floor(r() * (N - h + 1)), w, h);
-    }
-    // Loops, so that a chase never has to end in a dead end.
-    for (let c = 0; c < N * N; c++) {
-      if (r() < 0.2) this.setOpen(c, this.step(c, 1, 0));
-      if (r() < 0.2) this.setOpen(c, this.step(c, 0, 1));
-    }
+    layout(this.place, this, r, pick);
     // The nursery always has two ways out.
     this.setOpen(2, 3);
     this.setOpen(N, N * 2);
@@ -109,8 +83,9 @@ export class Level {
       }
     }
     this.buildWalls();
-    const kinds = shuffled(THEMES.slice(2));
-    this.theme = Array.from(this.room, (i) => (i < 0 ? 'hall' : i === 0 ? 'nursery' : kinds[(i - 1) % kinds.length]));
+    const kinds = shuffled(spec.rooms);
+    if (this.place === 'garden') kinds.sort((a, b) => (b === 'fountain') - (a === 'fountain')); // the plaza is claimed first
+    this.theme = Array.from(this.room, (i) => (i < 0 ? spec.hall : i === 0 ? spec.nursery ?? 'nursery' : kinds[(i - 1) % kinds.length]));
 
     // Dolls: far from the nursery and from each other.
     const fromHome = this.distances(N + 1);
@@ -129,7 +104,7 @@ export class Level {
     // Everything else stands against a wall, one thing per stretch of wall.
     const all = [...Array(N * N).keys()].filter((c) => !this.nursery.has(c) && c !== this.exit);
     const cellsOf = (theme) => all.filter((c) => this.theme[c] === theme);
-    const taken = new Set();
+    const taken = this.taken = new Set();
     // `off`: distance from the wall. `apart`: earlier things to stay well away from.
     const slot = (kind, off = 0.75, cells = all, apart = []) => {
       for (let i = 0; cells.length && i < 160; i++) {
@@ -149,7 +124,7 @@ export class Level {
     if (this.night === 'blackout') pool.sort((x, y) => (y === 'power') - (x === 'power'));
     this.rites = pool.slice(0, 2).map((kind) => {
       const count = kind === 'candles' || kind === 'bells' ? 3 : 1;
-      const cells = kind === 'power' ? cellsOf('cellar') : kind === 'well' ? cellsOf('chapel') : [];
+      const cells = kind === 'power' ? cellsOf('cellar') : kind === 'well' && this.place !== 'garden' ? cellsOf('chapel') : [];
       const at = many(count, (got) => (cells.length ? slot(kind, 0.8, cells) : null) ?? slot(kind, 0.8, all, got));
       const rite = { kind, at };
       if (kind === 'bells') { rite.order = shuffled([0, 1, 2]); rite.sign = slot('sign', T / 2 + 0.015, all, at); }
@@ -158,7 +133,7 @@ export class Level {
 
     // Toys: no use at all, except that Mother likes music too.
     this.toys = [slot('piano', 0.6, cellsOf('library')) ?? slot('piano', 0.6), slot('toilet', 0.6, cellsOf('bath')) ?? slot('toilet', 0.6), slot('gramophone', 0.6)].filter(Boolean);
-    this.closets = many(14, () => slot('closet', 0.55));
+    this.closets = many(14, () => slot(spec.closet, 0.55));
     this.props = [];
     const put = (p) => { if (p) this.props.push(p); };
     this.rooms.forEach((cells, i) => {
@@ -166,14 +141,26 @@ export class Level {
       const theme = this.theme[cells[0]];
       for (let k = 0; k < cells.length + 1; k++) put(slot(pick(FURNITURE[theme]), 0.72, cells));
     });
-    for (let i = 0; i < 18; i++) put(slot(pick(FURNITURE.hall), 0.72, cellsOf('hall')));
-    this.windows = many(12, () => slot('window', T / 2 + 0.02, all.filter((c) => c % N === 0 || c % N === N - 1 || c < N || c >= N * (N - 1))));
-    for (let i = 0; i < 16; i++) put(slot(i % 4 ? 'painting' : 'cross', T / 2 + 0.02));
+    const halls = all.filter((c) => this.room[c] < 0);
+    for (let i = 0; i < Math.min(26, halls.length / 2); i++) put(slot(pick(FURNITURE[spec.hall]), 0.72, halls));
+    this.windows = many(spec.windows ? 12 : 0, () => slot('window', T / 2 + 0.02, all.filter((c) => c % N === 0 || c % N === N - 1 || c < N || c >= N * (N - 1))));
+    for (let i = 0; spec.art.length && i < 16; i++) { const kind = pick(spec.art); put(slot(kind, ['pipes', 'skulls'].includes(kind) ? 0.72 : T / 2 + 0.02)); }
     this.writing = many(11, () => slot('writing', T / 2 + 0.015));
+    // Big things stand where four cells of one room meet, clear of the lines that monsters walk.
+    this.centres = [];
+    for (let y = 1; y < N; y++) for (let x = 1; x < N; x++) {
+      const four = [y * N + x, y * N + x - 1, (y - 1) * N + x, (y - 1) * N + x - 1], i = this.room[four[0]];
+      if (i < 1 || four.some((c) => this.room[c] !== i || c === this.exit)) continue;
+      const plaza = this.place === 'garden' && i === 1;
+      if (plaza ? x !== 5 || y !== 5 : r() > 0.55 || this.centres.some((q) => Math.hypot(q.x - x * CELL, q.z - y * CELL) < CELL * 1.5)) continue;
+      const kind = plaza ? 'fountain' : pick(spec.centre.filter((k) => k !== 'fountain'));
+      this.centres.push({ kind, x: x * CELL, z: y * CELL, v: r(), yaw: r() * 6.28 });
+    }
     this.solids = [
+      ...this.centres.map((p) => ({ x: p.x, z: p.z, r: GIRTH[p.kind] })),
       ...this.closets, ...this.toys, ...this.rites.flatMap((q) => q.at),
-      ...this.props.filter((p) => !['painting', 'cross', 'pipes', 'hooks'].includes(p.kind)),
-    ].map((p) => ({ x: p.x, z: p.z, r: 0.47 }));
+      ...this.props.filter((p) => !['painting', 'cross', 'pipes', 'hooks', 'eyechart', 'skulls', 'mask', 'doodles'].includes(p.kind)),
+    ].map((p) => ({ x: p.x, z: p.z, r: p.r ?? 0.47 }));
 
     // Loose things on the floor.
     const floor = (c) => { const p = centre(c); return { x: p.x + (r() - 0.5) * 1.8, z: p.z + (r() - 0.5) * 1.8 }; };
@@ -181,7 +168,7 @@ export class Level {
     this.items = ['camera', 'camera', 'salt', 'salt', 'music', 'music', 'pills', 'pills', 'page', 'page', 'page', 'page']
       .map((kind, i) => ({ kind, v: r(), ...floor(spare[i]) }));
     // Lamps hang in some rooms. They are the only places that feel safe, and they are not.
-    this.lamps = this.rooms.map((cells, i) => ({ ...centre(cells[Math.floor(cells.length / 2)]), v: r(), on: i === 0 || r() < 0.6 }));
+    this.lamps = this.rooms.map((cells, i) => ({ ...centre(cells[Math.floor(cells.length / 2)]), v: r(), on: i === 0 || r() < 0.6, colour: pick(spec.lights) }));
   }
 
   step(c, dx, dy) {
@@ -207,12 +194,36 @@ export class Level {
     const cells = [];
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) cells.push(j * N + i);
     if (cells.some((c) => this.room[c] >= 0)) return;
-    for (const c of cells) {
-      this.room[c] = this.rooms.length;
-      if ((c % N) < x + w - 1) this.setOpen(c, c + 1);
-      if (Math.floor(c / N) < y + h - 1) this.setOpen(c, c + N);
-    }
+    this.claim(cells);
+  }
+
+  // Makes one room out of these cells, whatever shape they have.
+  claim(cells) {
+    for (const c of cells) this.room[c] = this.rooms.length;
     this.rooms.push(cells);
+    for (const c of cells) for (const n of [this.step(c, 1, 0), this.step(c, 0, 1)]) if (n >= 0 && this.room[n] === this.room[c]) this.setOpen(c, n);
+  }
+
+  // Closes and opens a few hedges. Nothing gets cut off, and nothing that leans on a hedge moves.
+  shuffleWalls(random) {
+    const edges = [];
+    for (let i = 0; i < 90 && edges.length < 7; i++) {
+      const c = Math.floor(random() * N * N), d = Math.floor(random() * 2), n = this.step(c, ...DIRS[d]), set = d ? this.south : this.east;
+      if (n < 0 || this.room[c] >= 0 || this.room[n] >= 0 || this.taken.has(c * 4 + d) || this.taken.has(n * 4 + d + 2)) continue;
+      set[c] ^= 1;
+      const reach = this.distances(this.exit, this.nursery);
+      if (!set[c] && reach.some((v, k) => v < 0 && !this.nursery.has(k))) { set[c] = 1; continue; }
+      edges.push([c, d, set[c]]);
+    }
+    this.apply(edges);
+    return edges;
+  }
+
+  // Sets walls as the host says: [cell, 0 east or 1 south, open].
+  apply(edges) {
+    for (const [c, d, open] of edges) (d ? this.south : this.east)[c] = open;
+    this.moved.push(...edges);
+    this.buildWalls();
   }
 
   buildWalls() {

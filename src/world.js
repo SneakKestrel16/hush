@@ -1,15 +1,17 @@
 // Draws a round: the house, everyone in it, the lights and the picture on the screen.
 import * as THREE from '../vendor/three.module.js';
-import { N, CELL, H, T, STUB, DIRS, SYMBOLS, rng, dist, centre } from './level.js';
+import { N, CELL, T, STUB, DIRS, SYMBOLS, rng, dist, centre } from './level.js';
 import * as M from './models.js';
 import * as P from './props.js';
 import * as X from './surfaces.js';
 
 const SIZE = N * CELL;
 const LINES = [400, 620, 900]; // rows of pixels per quality setting; a little coarse on purpose
-const RULES = ['SHE HEARS YOU', 'SHH', 'DO NOT RUN', 'IT ONLY MOVES WHEN YOU BLINK', 'KEEP LOOKING AT IT', 'SHE HAS NO EYES',
-  'WHO SAID THAT', 'PUT THEM TO BED', 'HOLD YOUR BREATH IN THE CLOSET', 'SHE LIKES THE CHICKEN',
-  'LIGHTS OUT WHEN YOU HEAR WINGS', 'THUNDER MAKES HER DEAF', 'NIBBLES TOOK IT', 'SALT', 'FEED THE WELL'];
+const RULES = ['SHE HEARS YOU', 'SHH', 'DO NOT RUN', 'IT ONLY MOVES WHEN YOU BLINK', 'KEEP LOOKING AT IT', 'SHE HAS NO EYES', 'SHE LIKES THE CHICKEN',
+  'LIGHTS OUT WHEN YOU HEAR WINGS', 'NOISE MAKES HER DEAF', 'NIBBLES TOOK IT', 'SALT', 'FEED THE WELL'];
+
+// These turn to face you, but only while you are not looking.
+const WATCHERS = ['gnome', 'jack', 'statue'];
 
 const ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
@@ -95,6 +97,14 @@ export class World {
     this.camera.add(this.scareLight);
     this.buildHands();
     this.buildDust();
+    this.moon = new THREE.DirectionalLight('#a9c0ee', 0);
+    this.moon.position.set(6, 9, -4);
+    this.scene.add(this.moon);
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(52, 40, 16, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshBasicMaterial({ map: X.sky(), side: THREE.BackSide, fog: false, depthWrite: false }));
+    this.sky.renderOrder = -1;
+    this.sky.visible = false;
+    this.scene.add(this.sky);
+    this.buildRain();
 
     this.target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.post = new THREE.ShaderMaterial({
@@ -193,6 +203,29 @@ export class World {
     this.scene.add(this.dust);
   }
 
+  buildRain() {
+    const n = 900, pos = [], end = [];
+    for (let i = 0; i < n; i++) { const p = [Math.random() * 14, Math.random() * 9, Math.random() * 14]; pos.push(...p, ...p); end.push(0, 1); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('end', new THREE.Float32BufferAttribute(end, 1));
+    this.rain = new THREE.LineSegments(g, new THREE.ShaderMaterial({
+      uniforms: { cam: { value: new THREE.Vector3() }, t: { value: 0 }, lit: { value: 0 } },
+      vertexShader: `uniform vec3 cam; uniform float t; attribute float end; varying float a;
+        void main() {
+          vec3 size = vec3(14., 9., 14.), p = mod(position - vec3(t * .6, t * 11., 0.) - cam, size) - size * .5;
+          p += vec3(.012, .24, 0.) * end;
+          a = smoothstep(7., 2., length(p.xz));
+          gl_Position = projectionMatrix * viewMatrix * vec4(p + cam, 1.);
+        }`,
+      fragmentShader: 'uniform float lit; varying float a; void main() { gl_FragColor = vec4(vec3(.75, .85, 1.) * a * lit, 1.); }',
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.rain.frustumCulled = false;
+    this.rain.visible = false;
+    this.scene.add(this.rain);
+  }
+
   spot(size) {
     const s = new THREE.SpotLight('#fff2d6', 0, 30, 0.68, 0.5, 2);
     s.castShadow = true;
@@ -223,45 +256,21 @@ export class World {
     this.scene.add(house, this.actors);
 
     const foggy = level.night === 'fog';
-    this.scene.fog.density = foggy ? 0.17 : 0.05;
-    for (const c of [this.scene.fog.color, this.scene.background]) c.set(foggy ? '#0a0e11' : '#010203');
+    this.scene.fog.density = foggy ? 0.17 : level.spec.fog;
+    for (const c of [this.scene.fog.color, this.scene.background]) c.set(foggy ? '#0a0e11' : level.spec.air);
 
-    // Surfaces: one sheet per theme, seen from the inside of each cell.
-    const sheets = new Map(), sheet = (m) => { if (!sheets.has(m)) sheets.set(m, new Sheet()); return sheets.get(m); };
-    for (let c = 0; c < N * N; c++) {
-      const p = centre(c), theme = level.theme[c], shut = [0, 1, 2, 3].map((d) => !level.open(c, d)), S2 = CELL / 2;
-      for (let d = 0; d < 4; d++) {
-        if (!shut[d]) continue;
-        const [dx, dz] = DIRS[d], n = [-dx, 0, -dz], u = [n[2], 0, -n[0]], off = S2 - T / 2 - 0.004, flip = r() < 0.5;
-        const o = [p.x + dx * off - u[0] * S2, 0, p.z + dz * off - u[2] * S2];
-        // u runs from one neighbour wall to the other: find out which of them exist
-        const sideA = shut[DIRS.findIndex(([x, z]) => x === -u[0] && z === -u[2])], sideB = shut[DIRS.findIndex(([x, z]) => x === u[0] && z === u[2])];
-        sheet(X.wallMat(theme)).quad(o, u.map((q) => q * CELL), [0, H, 0], n, 10, 8, (a, b) => [flip ? 1 - a : a, b], (a, b) =>
-          (0.45 + 0.55 * ease(b / 0.22)) * (0.5 + 0.5 * ease((1 - b) / 0.25)) * (sideA ? 0.45 + 0.55 * ease((a - 0.03) / 0.2) : 1) * (sideB ? 0.45 + 0.55 * ease((0.97 - a) / 0.2) : 1));
-      }
-      const corner = (a, b) => [[a, 2], [1 - a, 0], [b, 3], [1 - b, 1]].reduce((l, [q, d]) => l * (shut[d] ? 0.4 + 0.6 * ease((q - 0.03) / 0.24) : 1), 1);
-      sheet(X.floorMat(theme)).quad([p.x - S2, 0, p.z + S2], [CELL, 0, 0], [0, 0, -CELL], [0, 1, 0], 10, 10, (a, b) => [a * 2, b * 2], (a, b) => corner(a, 1 - b));
-      sheet(X.ceilingMat()).quad([p.x - S2, H, p.z - S2], [CELL, 0, 0], [0, 0, CELL], [0, -1, 0], 10, 10, (a, b) => [a, b], corner);
-    }
-    for (const [m, q] of sheets) house.add(q.mesh(m));
-
-    // The walls' own bulk: throws shadows and shows as dark trim at corners. Door frames join in.
-    const solid = new THREE.Group(), timber = X.wood('#3a281c');
-    const block = (w, h, d, x, y, z, turn) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), timber); m.position.set(x, y, z); m.rotation.y = turn ? Math.PI / 2 : 0; solid.add(m); };
-    for (const w of level.walls) block(CELL + T - 0.02, H, T - 0.02, w.x, H / 2, w.z, !w.h);
-    for (const w of level.stubs) block(STUB, H, T, w.x, H / 2, w.z, !w.h);
-    for (const f of level.frames) {
-      block(CELL, 0.42, T, f.x, H - 0.21, f.z, !f.h);
-      const open = CELL - STUB * 2;
-      block(open + 0.2, 0.12, T + 0.08, f.x, H - 0.42, f.z, !f.h);
-      for (const s of [-1, 1]) block(0.12, H - 0.42, T + 0.08, f.x + (f.h ? (s * open) / 2 : 0), (H - 0.42) / 2, f.z + (f.h ? 0 : (s * open) / 2), !f.h);
-    }
-    house.add(bake(solid));
+    const spec = this.spec = level.spec;
+    this.ambient.color.set(spec.ambient[0]);
+    this.ambient.groundColor.set(spec.ambient[1]);
+    this.sky.visible = this.rain.visible = !!spec.open;
+    this.shell();
 
     const put = (obj, p, y = 0) => { obj.position.set(p.x, y, p.z); obj.rotation.y = p.yaw; house.add(obj); return obj; };
     const still = new THREE.Group(), stand = (p, kind = p.kind) => { const m = P.prop(kind, p.v ?? 0); m.position.set(p.x, 0, p.z); m.rotation.y = p.yaw; still.add(m); };
     this.paintings = [];
+    this.watchers = [];
     for (const p of level.props) {
+      if (WATCHERS.includes(p.kind)) { this.watchers.push(put(bake(P.prop(p.kind, p.v)), p)); continue; }
       if (p.kind !== 'painting') { stand(p); continue; }
       const seed = Math.floor(p.v * 1e6);
       const maps = [X.portrait(rng(seed), false), X.portrait(rng(seed), true)];
@@ -269,6 +278,8 @@ export class World {
       this.paintings.push({ m, maps, wrong: false });
     }
     [...level.closets, ...level.toys, ...level.rites.flatMap((q) => q.at)].forEach((p) => stand(p));
+    this.rides = [];
+    for (const p of level.centres) if (p.kind === 'carousel') this.rides.push(put(bake(P.prop(p.kind, p.v)), p)); else stand(p);
 
     // Nursery: a rug and one little bed for each doll.
     this.cots = level.dolls.map((_, i) => {
@@ -304,20 +315,13 @@ export class World {
     const names = roster.map((p) => p.name.toUpperCase());
     level.writing.forEach((w, i) => {
       const name = names[Math.floor(w.v * names.length)];
-      const text = i % 3 ? RULES[Math.floor(w.v * 997) % RULES.length] : [`THAT WAS NOT ${name}`, `HELLO ${name}`, `${name} STAYS HERE`][Math.floor(i / 3) % 3];
+      const lines = i % 2 ? [...level.spec.writing, ...level.spec.writing, ...RULES] : RULES;
+      const text = i % 3 ? lines[Math.floor(w.v * 997) % lines.length] : [`THAT WAS NOT ${name}`, `HELLO ${name}`, `${name} STAYS HERE`][Math.floor(i / 3) % 3];
       put(new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.2), this.inkMat(X.writing(r, text))), w, 1.7);
     });
 
-    this.bulbs = level.lamps.map((l) => {
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), new THREE.MeshBasicMaterial({ color: '#ffcf8a' }));
-      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.16, 18, 1, true), new THREE.MeshStandardMaterial({ color: '#2c3a33', roughness: 0.4, side: THREE.DoubleSide }));
-      hood.position.set(l.x, H - 0.42, l.z);
-      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.5, 5), new THREE.MeshBasicMaterial({ color: '#050505' }));
-      bulb.position.set(l.x, H - 0.5, l.z);
-      cord.position.set(l.x, H - 0.25, l.z);
-      house.add(bulb, cord, hood);
-      return bulb;
-    });
+    this.lampY = spec.lamp === 'lantern' ? 2.3 : spec.lamp === 'tube' ? spec.height - 0.3 : spec.height - 0.55;
+    this.bulbs = level.lamps.map((l) => this.lampModel(l));
 
     const rug = new THREE.Mesh(new THREE.CircleGeometry(1.7, 40), new THREE.MeshStandardMaterial({ color: '#6b2a30', roughness: 1 }));
     rug.rotation.x = -Math.PI / 2;
@@ -353,6 +357,63 @@ export class World {
     this.birds = [];
   }
 
+  // Walls, floor, roof and door frames. Built again when the hedges move.
+  shell() {
+    // Surfaces: one sheet per theme, seen from the inside of each cell.
+    const { level, spec } = this, H = spec.height, r = rng(level.seed + 1);
+    if (this.walls) { this.house.remove(this.walls); this.walls.traverse((m) => m.geometry?.dispose()); }
+    const house = this.walls = new THREE.Group();
+    this.house.add(house);
+    const roof = spec.open ? null : { catacombs: X.rockRoof, funfair: X.tentRoof }[level.place]?.() ?? X.ceilingMat();
+    const sheets = new Map(), sheet = (m) => { if (!sheets.has(m)) sheets.set(m, new Sheet()); return sheets.get(m); };
+    for (let c = 0; c < N * N; c++) {
+      const p = centre(c), theme = level.theme[c], shut = [0, 1, 2, 3].map((d) => !level.open(c, d)), S2 = CELL / 2;
+      for (let d = 0; d < 4; d++) {
+        if (!shut[d]) continue;
+        const [dx, dz] = DIRS[d], n = [-dx, 0, -dz], u = [n[2], 0, -n[0]], off = S2 - T / 2 - 0.004, flip = r() < 0.5;
+        const o = [p.x + dx * off - u[0] * S2, 0, p.z + dz * off - u[2] * S2];
+        // u runs from one neighbour wall to the other: find out which of them exist
+        const sideA = shut[DIRS.findIndex(([x, z]) => x === -u[0] && z === -u[2])], sideB = shut[DIRS.findIndex(([x, z]) => x === u[0] && z === u[2])];
+        sheet(X.wallMat(theme)).quad(o, u.map((q) => q * CELL), [0, H, 0], n, 10, 8, (a, b) => [flip ? 1 - a : a, b], (a, b) =>
+          (0.45 + 0.55 * ease(b / 0.22)) * (roof ? 0.5 + 0.5 * ease((1 - b) / 0.25) : 1) * (sideA ? 0.45 + 0.55 * ease((a - 0.03) / 0.2) : 1) * (sideB ? 0.45 + 0.55 * ease((0.97 - a) / 0.2) : 1));
+      }
+      const corner = (a, b) => [[a, 2], [1 - a, 0], [b, 3], [1 - b, 1]].reduce((l, [q, d]) => l * (shut[d] ? 0.4 + 0.6 * ease((q - 0.03) / 0.24) : 1), 1);
+      sheet(X.floorMat(theme)).quad([p.x - S2, 0, p.z + S2], [CELL, 0, 0], [0, 0, -CELL], [0, 1, 0], 10, 10, (a, b) => [a * 2, b * 2], (a, b) => corner(a, 1 - b));
+      if (roof) sheet(roof).quad([p.x - S2, H, p.z - S2], [CELL, 0, 0], [0, 0, CELL], [0, -1, 0], 10, 10, (a, b) => [a, b], corner);
+    }
+    for (const [m, q] of sheets) house.add(q.mesh(m));
+
+    // The walls' own bulk: throws shadows and shows as dark trim at corners. Door frames join in.
+    const solid = new THREE.Group(), timber = X.trim(spec.trim), top = 2.58;
+    const block = (w, h, d, x, y, z, turn) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), timber); m.position.set(x, y, z); m.rotation.y = turn ? Math.PI / 2 : 0; solid.add(m); };
+    for (const w of level.walls) block(CELL + T - 0.02, H, T - 0.02, w.x, H / 2, w.z, !w.h);
+    for (const w of level.stubs) block(STUB, H, T, w.x, H / 2, w.z, !w.h);
+    for (const f of level.frames) {
+      block(CELL, H - top, T, f.x, (H + top) / 2, f.z, !f.h);
+      const open = CELL - STUB * 2;
+      block(open + 0.2, 0.12, T + 0.08, f.x, top, f.z, !f.h);
+      for (const s of [-1, 1]) block(0.12, top, T + 0.08, f.x + (f.h ? (s * open) / 2 : 0), top / 2, f.z + (f.h ? 0 : (s * open) / 2), !f.h);
+    }
+    house.add(bake(solid));
+  }
+
+  // Lights to match the place. `bulb` is the part that glows.
+  lampModel(l) {
+    const { lamp: kind, height } = this.spec, root = new THREE.Group(), y = this.lampY;
+    const bulb = new THREE.Mesh(kind === 'tube' ? new THREE.BoxGeometry(1.3, 0.05, 0.09) : kind === 'brazier' ? new THREE.ConeGeometry(0.15, 0.36, 9) : new THREE.SphereGeometry(kind === 'bulbs' ? 0.075 : 0.06, 12, 10), new THREE.MeshBasicMaterial());
+    const part = (geo, m, dy = 0) => { const q = new THREE.Mesh(geo, m); q.position.y = dy; root.add(q); return q; };
+    const iron = X.metal('#2c2f2e'), rope = (h) => part(new THREE.CylinderGeometry(0.01, 0.01, h, 5), X.mat('#0a0a0a'), h / 2 + 0.06);
+    root.position.set(l.x, y, l.z);
+    root.add(bulb);
+    if (kind === 'hood') { rope(height - y); part(new THREE.ConeGeometry(0.24, 0.16, 18, 1, true), X.mat('#2c3a33', { roughness: 0.4, side: THREE.DoubleSide }), 0.08); }
+    if (kind === 'tube') { part(new THREE.BoxGeometry(1.42, 0.06, 0.2), X.metal('#8a8f8a'), 0.06); for (const s of [-0.5, 0.5]) rope(height - y).position.x = s; root.rotation.set(0, l.v > 0.5 ? Math.PI / 2 : 0, l.v > 0.8 ? 0.16 : 0); }
+    if (kind === 'brazier') { bulb.position.y = 0.1; part(new THREE.SphereGeometry(0.24, 14, 8, 0, 6.3, Math.PI / 2, Math.PI / 2), X.mat('#241d18', { roughness: 0.6, side: THREE.DoubleSide }), 0.02); for (let i = 0; i < 3; i++) { const q = part(new THREE.CylinderGeometry(0.008, 0.008, height - y, 5), iron, (height - y) / 2); q.position.x = Math.cos(i * 2.1) * 0.12; q.position.z = Math.sin(i * 2.1) * 0.12; } }
+    if (kind === 'bulbs') { rope(height - y); for (let i = -5; i <= 5; i++) if (i) { const q = part(bulb.geometry, bulb.material, i * i * 0.018); q.position.x = i * 0.34; } }
+    if (kind === 'lantern') { part(new THREE.CylinderGeometry(0.03, 0.045, y, 8), iron, -y / 2 - 0.1); for (const dy of [-0.13, 0.13]) part(new THREE.BoxGeometry(0.24, 0.03, 0.24), iron, dy); for (const x of [-0.1, 0.1]) for (const z of [-0.1, 0.1]) { const q = part(new THREE.BoxGeometry(0.018, 0.26, 0.018), iron); q.position.x = x; q.position.z = z; } part(new THREE.ConeGeometry(0.18, 0.12, 4), iron, 0.2).rotation.y = Math.PI / 4; }
+    this.house.add(root);
+    return bulb;
+  }
+
   inkMat(map) {
     return new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, roughness: 0.85 }); // matt: glare hid the bell order
   }
@@ -379,7 +440,7 @@ export class World {
       this.scene.remove(g);
       g.traverse((m) => { m.geometry?.dispose(); if (m.material && !m.material.userData.keep) { m.material.map?.dispose(); m.material.dispose(); } });
     }
-    this.house = this.actors = null;
+    this.house = this.actors = this.walls = null;
   }
 
   throwBird(e) {
@@ -512,6 +573,9 @@ export class World {
       b.m.rotation.set(b.t * 13, b.t * 5, 0);
       if (b.t === 1) b.m.rotation.set(0, 1, Math.PI / 2);
     }
+    this.spin = Math.max(0.12, (this.spin ?? 0) - v.dt * 0.25);
+    if (v.rides) this.spin = 1.6;
+    for (const q of this.rides) q.rotation.y += v.dt * this.spin;
     // Portraits change only while you are not looking at them.
     const f = { x: -Math.sin(v.me.yaw), z: -Math.cos(v.me.yaw) };
     for (const p of this.paintings) {
@@ -519,6 +583,10 @@ export class World {
       if ((dx * f.x + dz * f.z) / (d || 1) > 0.35) continue;
       const wrong = d < 7 && Math.sin(Math.floor(t / 6) * 7.3 + p.m.position.x) > 0.55;
       if (wrong !== p.wrong) p.m.material.map = p.maps[(p.wrong = wrong) ? 1 : 0];
+    }
+    for (const w of this.watchers) {
+      const dx = w.position.x - v.me.x, dz = w.position.z - v.me.z, d = Math.hypot(dx, dz);
+      if (d < 12 && (dx * f.x + dz * f.z) / (d || 1) < 0.35) w.rotation.y = Math.atan2(-dx, -dz);
     }
     this.door.material.color.set(v.finale ? '#fff6e0' : '#0d0906');
   }
@@ -534,6 +602,10 @@ export class World {
       const dx = e.x - v.me.x, dz = e.z - v.me.z, far = Math.hypot(dx, dz);
       if (far < d && (dx * fx + dz * fz) / (far || 1) > 0.85) d = Math.max(0.5, far - 0.3);
     }
+    for (const e of this.level.solids) {
+      const dx = e.x - v.me.x, dz = e.z - v.me.z, along = dx * fx + dz * fz, aside = Math.abs(dx * fz - dz * fx);
+      if (along > 0 && along - e.r < d && aside < e.r + along * 0.12) d = Math.max(0.5, along - e.r);
+    }
     d /= Math.max(0.5, Math.cos(v.me.pitch));
     if (v.me.pitch < -0.25) d = Math.min(d, 1.6 / Math.sin(-v.me.pitch));
     const want = Math.max(0.05, Math.min(1, (d / 5) ** 1.5));
@@ -543,7 +615,14 @@ export class World {
 
   drawLights(v, t) {
     const dark = v.dark;
-    this.ambient.intensity = (v.dead ? 1.3 : dark ? 0.04 : 0.6) + v.flash * 1.6;
+    const open = this.spec.open;
+    this.moon.intensity = open ? 0.35 + v.flash * 2.5 : 0;
+    this.sky.position.set(v.me.x, -4, v.me.z);
+    this.sky.material.color.setScalar(0.55 + v.flash * 3);
+    this.rain.material.uniforms.cam.value.copy(this.camera.position);
+    this.rain.material.uniforms.t.value = t % 1000;
+    this.rain.material.uniforms.lit.value = 0.1 + v.flash * 0.6 + this.torch.intensity / 1500;
+    this.ambient.intensity = (v.dead ? 1.3 : dark ? 0.04 : this.spec.ambient[2]) + v.flash * 1.6;
     if (!this.scaring) this.torch.intensity = v.torch && !dark ? 230 * this.adapt(v) * (0.94 + Math.sin(t * 31) * 0.02 + (Math.sin(t * 2.1) > 0.995 ? -0.6 : 0)) : 0;
     let i = 0;
     for (const [id, p] of v.people) {
@@ -562,8 +641,9 @@ export class World {
       const works = k === 0 || powered || (l.on && night !== 'blackout');
       const flicker = k === 0 || powered ? 0.92 + Math.sin(t * 11 + k) * 0.04 : Math.sin(t * (13 + l.v * 9)) + Math.sin(t * 5.3 + l.v * 40) > -1.2 - l.v * 0.6 ? 1 : 0.15;
       const g = works && !(dark && k) ? flicker : 0;
-      this.bulbs[k].material.color.set(v.finale ? '#ff2a18' : '#ffcf8a').multiplyScalar(0.05 + g * 3);
-      return { x: l.x, y: H - 0.6, z: l.z, g: g * 26, d: dist(l, v.me) };
+      this.bulbs[k].material.color.set(v.finale ? '#ff2a18' : l.colour).multiplyScalar(0.05 + g * 3);
+      if (this.spec.lamp === 'brazier') this.bulbs[k].scale.set(1, 1 + Math.sin(t * 13 + k * 5) * 0.2, 1);
+      return { x: l.x, y: this.lampY - 0.15, z: l.z, g: g * 26, colour: l.colour, d: dist(l, v.me) };
     });
     for (const f of this.flames) if (f.on) sources.push({ x: f.x, y: 1.45, z: f.z, g: 7 + Math.sin(t * 19 + f.k) * 1.2, d: dist(f, v.me) });
     sources.sort((a, b) => a.d - b.d);
@@ -571,7 +651,7 @@ export class World {
       const q = sources[k];
       s.intensity = q ? q.g * Math.max(0, 1 - q.d / 17) : 0; // fades with distance, so that swapping lamps never pops
       if (q) s.position.set(q.x, q.y, q.z);
-      s.color.set(v.finale ? '#ff2010' : '#ffb061');
+      s.color.set(v.finale ? '#ff2010' : q?.colour ?? '#ffb061');
     });
     // Lightning. Sometimes the nearest window is not empty.
     this.panes.forEach((m) => { m.emissiveIntensity = 0.35 + v.flash * 5; });

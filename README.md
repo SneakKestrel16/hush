@@ -1,8 +1,9 @@
 # HUSH
 
 A co-op horror game in the browser for 1 to 6 players. Find the lost dolls in a dark house,
-carry them back to the nursery and finish two tasks to open the front door. Tasks, monsters, rooms
-and the rules of the night change every round. Mother is blind, but she hears your real microphone.
+carry them back to the nursery and finish two tasks to open the front door. The place, floor plan,
+tasks, monsters and the rules of the night change every round. Places: a children's home, an asylum,
+catacombs, a funfair and a hedge garden whose walls move. Mother is blind, but she hears your real microphone.
 
 ## Play
 
@@ -24,5 +25,5 @@ and the rules of the night change every round. Mother is blind, but she hears yo
 
 ## Check
 
-`npm test` builds 300 houses and has bots play 120 rounds of the rules. It does not cover graphics,
+`npm test` builds 300 maps and has bots play 160 rounds of the rules. It does not cover graphics,
 sound, networking or voice. More in [docs](docs/README.md).

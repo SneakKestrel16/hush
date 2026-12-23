@@ -1,8 +1,8 @@
 // Furniture, toys, rites and loose things. All stand at y = 0 with their backs to -Z.
 import * as THREE from '../vendor/three.module.js';
-import { mesh, ball } from './models.js';
+import { mesh, ball, mannequinHead } from './models.js';
 import { rng } from './level.js';
-import { mat, metal, gloss, glow, wood, plate } from './surfaces.js';
+import { mat, metal, gloss, glow, wood, trim, plate, eyechart, doodles } from './surfaces.js';
 
 const OAK = '#6b4a30', DARK = '#3d291b', IRON = '#5a5852', RUST = '#5e4030', CLOTH = '#8d8672', WHITE = '#b9b7aa', BRASS = '#a8843c';
 
@@ -205,6 +205,122 @@ const MAKE = {
     rod(0.018, 0.018, 0.4, metal(BRASS), -0.14, 1.08, -0.25, 0.2);
     turn([[0.02, 0], [0.04, 0.2], [0.1, 0.36], [0.24, 0.47], [0.33, 0.5]], mat(BRASS, { roughness: 0.3, metalness: 0.7, side: THREE.DoubleSide }, 'horn'), -0.14, 1.22, -0.22, 0.9);
   },
+  // --- the asylum ---
+  locker({ box }) {
+    box(1.1, 2.2, 0.62, metal('#5d6e66'), 0, 1.1, -0.02);
+    for (const s of [-1, 1]) { box(0.52, 2.1, 0.03, metal('#6d8077'), s * 0.27, 1.1, 0.3); for (let i = 0; i < 6; i++) box(0.3, 0.02, 0.02, mat('#0a0c0b'), s * 0.27, 1.62 + i * 0.06, 0.32); box(0.03, 0.12, 0.04, metal(IRON), s * 0.08, 1.1, 0.33); box(0.16, 0.08, 0.01, mat('#b5ad8c'), s * 0.27, 1.45, 0.32); }
+  },
+  gurney({ box, rod, orb, ring }, v) {
+    box(0.72, 0.09, 1.3, mat('#8a8d7e'), 0, 0.82, 0); box(0.7, 0.04, 1.28, metal(IRON), 0, 0.75, 0);
+    for (const x of [-0.32, 0.32]) { rod(0.014, 0.014, 1.3, metal(IRON), x, 0.95, 0, Math.PI / 2); for (const z of [-0.55, 0.55]) { rod(0.016, 0.016, 0.66, metal(IRON), x, 0.42, z); ring(0.06, 0.02, mat('#151515'), x, 0.08, z, 0, Math.PI / 2); } }
+    if (v < 0.55) { const c = mat('#a5a28e', { roughness: 1 }); orb(c, 0, 0.95, 0.1, 0.24, 0.13, 0.5); orb(c, 0, 0.97, -0.48, 0.12, 0.13, 0.14); rod(0.025, 0.018, 0.4, mat('#a89a86'), 0.36, 0.72, 0.1, 0, 0, 0.12); } else for (const z of [-0.3, 0.3]) box(0.74, 0.02, 0.07, mat('#4a2a1a'), 0, 0.88, z);
+  },
+  restraint({ box, rod }) {
+    box(0.62, 0.08, 0.6, wood(DARK), 0, 0.5, 0); box(0.62, 1, 0.08, wood(DARK), 0, 1, -0.28); box(0.3, 0.22, 0.05, mat('#4a2a1a'), 0, 1.4, -0.22); rod(0.16, 0.16, 0.1, metal(BRASS), 0, 1.72, -0.2); rod(0.01, 0.01, 0.6, metal(IRON), 0.1, 1.95, -0.25, 0, 0, 0.3);
+    for (const s of [-1, 1]) { box(0.08, 0.05, 0.55, wood(OAK), s * 0.32, 0.78, 0); box(0.1, 0.07, 0.07, mat('#4a2a1a'), s * 0.32, 0.82, 0.16); box(0.07, 0.8, 0.07, wood(DARK), s * 0.28, 0.4, 0.26); box(0.07, 0.5, 0.07, wood(DARK), s * 0.28, 0.25, -0.26); box(0.12, 0.07, 0.05, mat('#4a2a1a'), s * 0.16, 0.2, 0.3); }
+  },
+  cabinet({ box, rod }, v) {
+    const r = rng(Math.floor(v * 1e6));
+    box(0.95, 1.9, 0.04, metal('#7d857c'), 0, 0.95, -0.4); for (const s of [-1, 1]) box(0.04, 1.9, 0.36, metal('#7d857c'), s * 0.47, 0.95, -0.22);
+    for (let i = 0; i < 5; i++) { box(0.92, 0.025, 0.34, metal('#7d857c'), 0, 0.08 + i * 0.45, -0.22); if (i < 4) for (let k = 0; k < 7; k++) if (r() < 0.75) { const h = 0.08 + r() * 0.17; rod(0.035, 0.035, h, gloss(['#4a2a14', '#1f3f36', '#7c7a68', '#51160f'][Math.floor(r() * 4)]), -0.38 + k * 0.125, 0.095 + i * 0.45 + h / 2, -0.2 + r() * 0.1); } }
+    box(0.46, 1.8, 0.02, mat('#39464a', { roughness: 0.05, metalness: 0.4 }), -0.3, 0.98, 0.14, 0, 1.1);
+  },
+  eyechart({ root }) { root.add(mesh(new THREE.PlaneGeometry(0.6, 0.8), mat('#ffffff', () => ({ map: eyechart(), roughness: 0.7 }), 'eyechart'), 0, 1.65, 0)); },
+  doodles({ root }) { root.add(mesh(new THREE.PlaneGeometry(2.4, 1.5), mat('#ffffff', () => ({ map: doodles(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 'doodles'), 0, 1.3, -0.585)); },
+  // --- the catacombs ---
+  casket({ box, root }, v) {
+    const shape = new THREE.Shape([[-0.27, -1.05], [0.27, -1.05], [0.47, 0.5], [0.27, 1.05], [-0.27, 1.05], [-0.47, 0.5]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const slab = (d, m, z, s = 1) => { const q = mesh(new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false }), m, 0, 1.08, z, s, s, 1); root.add(q); return q; };
+    slab(0.5, wood(DARK), -0.3); slab(0.05, wood(OAK), 0.2, 0.97);
+    box(0.06, 0.8, 0.03, metal(BRASS), 0, 1.35, 0.265); box(0.34, 0.06, 0.03, metal(BRASS), 0, 1.5, 0.265);
+    if (v > 0) root.rotation.z = (v - 0.5) * 0.08;
+  },
+  bones({ rod, orb }, v) {
+    const r = rng(Math.floor(v * 1e6)), b = mat('#a89b79', { roughness: 0.7 }), d = mat('#0a0705');
+    for (let i = 0; i < 24; i++) rod(0.02, 0.026, 0.42, b, (r() - 0.5) * 0.9, 0.04 + r() * 0.22, (r() - 0.5) * 0.6, r() * 3, r() * 3, Math.PI / 2 + (r() - 0.5));
+    for (let i = 0; i < 5; i++) { const x = (r() - 0.5) * 0.7, y = 0.18 + r() * 0.22, z = 0.05 + r() * 0.22; orb(b, x, y, z, 0.1, 0.105, 0.12); orb(b, x, y - 0.08, z + 0.05, 0.06, 0.045, 0.06); for (const s of [-1, 1]) orb(d, x + s * 0.04, y, z + 0.1, 0.027, 0.03, 0.025); }
+  },
+  skulls({ box, orb }, v) {
+    const b = mat('#a89b79', { roughness: 0.7 }), d = mat('#0a0705');
+    for (const y of [1.1, 1.75]) { box(1.3, 0.05, 0.26, mat('#4f4a42'), 0, y, -0.5); for (let i = 0; i < 5; i++) { if ((i + Math.floor(v * 10)) % 4 === 0) continue; const x = -0.5 + i * 0.25; orb(b, x, y + 0.13, -0.48, 0.09, 0.1, 0.11); orb(b, x, y + 0.055, -0.43, 0.055, 0.04, 0.055); for (const s of [-1, 1]) orb(d, x + s * 0.036, y + 0.13, -0.388, 0.024, 0.027, 0.02); } }
+  },
+  urn({ turn }, v) { turn([[0.01, 0], [0.13, 0], [0.09, 0.08], [0.22, 0.35], [0.24, 0.5], [0.12, 0.66], [0.16, 0.72], [0.1, 0.7], [0.01, 0.6]], mat(v < 0.5 ? '#7a6a58' : '#5c625c', { roughness: 0.6 }), 0, 0, 0); },
+  // --- the funfair ---
+  booth({ box, rod, orb }) {
+    box(1.1, 2.2, 0.05, mat('#7a1f1c'), 0, 1.1, -0.3);
+    for (const s of [-1, 1]) { box(0.05, 2.2, 0.6, mat('#c2b392'), s * 0.53, 1.1, 0); for (let i = 0; i < 6; i++) rod(0.05, 0.055, 2.05, mat(i % 2 ? '#8f2320' : '#701915', { roughness: 0.95 }), s * (0.06 + i * 0.085), 1.06, 0.26); }
+    box(1.25, 0.32, 0.72, mat('#c79a3a', { roughness: 0.5 }), 0, 2.3, 0); for (let i = 0; i < 7; i++) orb(glow('#ffb040'), -0.54 + i * 0.18, 2.3, 0.38, 0.03);
+  },
+  horse({ box, rod, orb, root }, v) {
+    const c = gloss(['#c9bfae', '#2f2a2a', '#8a5a34', '#9aa4b0'][Math.floor(v * 4)]), red = gloss('#8f1f22');
+    rod(0.025, 0.025, 2.9, metal(BRASS), 0, 1.45, 0); orb(c, 0, 1, 0, 0.2, 0.22, 0.46); const neck = rod(0.1, 0.15, 0.5, c, 0, 1.32, 0.42, 0.6); neck.castShadow = true;
+    orb(c, 0, 1.55, 0.6, 0.09, 0.1, 0.2); orb(gloss('#0a0808'), 0.08, 1.6, 0.6, 0.02); orb(gloss('#0a0808'), -0.08, 1.6, 0.6, 0.02); box(0.1, 0.03, 0.1, gloss('#d8cfae'), 0, 1.48, 0.75);
+    box(0.03, 0.46, 0.2, mat('#1d1512'), 0, 1.42, 0.3, 0.6); box(0.3, 0.08, 0.36, red, 0, 1.2, -0.02); for (const [x, z, a] of [[-0.12, 0.3, -0.9], [0.12, 0.3, -0.3], [-0.12, -0.32, 0.8], [0.12, -0.32, 0.3]]) rod(0.05, 0.035, 0.62, c, x, 0.62, z - Math.sin(a) * 0.28, a);
+    root.rotation.y = (v - 0.5) * 2.4;
+  },
+  carousel({ rod, box, orb, turn, root }) {
+    rod(1.2, 1.25, 0.2, wood('#7a2a24'), 0, 0.1, 0); rod(0.2, 0.24, 2.9, gloss('#c79a3a'), 0, 1.6, 0); turn([[0.01, 0.75], [0.7, 0.35], [1.3, 0], [1.3, -0.22], [1.22, -0.2]], mat('#8f2320', { side: THREE.DoubleSide }), 0, 3.1, 0);
+    for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; orb(glow(i % 2 ? '#ffb040' : '#ff5a3c'), Math.cos(a) * 1.3, 3.0, Math.sin(a) * 1.3, 0.035); box(0.02, 0.5, 0.12, mat(i % 2 ? '#c2b392' : '#c79a3a'), Math.cos(a) * 1.02, 3.3, Math.sin(a) * 1.02, 0, -a); }
+    for (let i = 0; i < 4; i++) { const h = prop('horse', 0.5 + i * 0.001 - 0.12 * (i % 2)); h.scale.setScalar(0.72); const a = (i * Math.PI) / 2; h.position.set(Math.cos(a) * 0.85, 0.15 + (i % 2) * 0.18, Math.sin(a) * 0.85); h.rotation.y = -a; root.add(h); }
+  },
+  cart({ box, rod, ring, orb }) {
+    box(1, 0.65, 0.55, gloss('#8f2320'), 0, 0.7, -0.05); box(0.94, 0.62, 0.5, mat('#5a6a70', { roughness: 0.05, transparent: true, opacity: 0.35 }), 0, 1.34, -0.05); box(1.1, 0.07, 0.68, mat('#c2b392'), 0, 1.72, -0.05); box(0.96, 0.24, 0.05, gloss('#c79a3a'), 0, 1.88, 0.2);
+    const r = rng(3); for (let i = 0; i < 46; i++) orb(mat('#d8c890'), (r() - 0.5) * 0.8, 1.06 + r() * 0.14, -0.05 + (r() - 0.5) * 0.4, 0.035);
+    for (const s of [-1, 1]) { ring(0.24, 0.02, wood(OAK), s * 0.54, 0.26, 0, 0, Math.PI / 2); for (let i = 0; i < 4; i++) rod(0.008, 0.008, 0.48, wood(OAK), s * 0.54, 0.26, 0, (i * Math.PI) / 4); }
+  },
+  balloons({ orb, rod }, v) {
+    const r = rng(Math.floor(v * 1e6)); rod(0.07, 0.1, 0.16, metal(IRON), 0, 0.08, 0);
+    for (let i = 0; i < 8; i++) { const x = (r() - 0.5) * 0.7, y = 1.75 + r() * 0.7, z = (r() - 0.5) * 0.6; orb(gloss(['#a3202a', '#c79a3a', '#2f5fa0', '#3f8a4a'][i % 4]), x, y, z, 0.14, 0.18, 0.14); rod(0.003, 0.003, y - 0.2, mat('#b9b39e'), x / 2, y / 2, z / 2, Math.atan2(z, y), 0, -Math.atan2(x, y)); }
+  },
+  clown({ box, orb, ring, rod }) { // a painted board with a hole where a face should go
+    box(0.8, 1.6, 0.05, mat('#2f5fa0'), 0, 0.95, 0); orb(mat('#d8cfbc'), 0, 1.55, 0, 0.32, 0.36, 0.045); orb(mat('#050303'), 0, 1.55, 0.03, 0.16, 0.2, 0.03);
+    for (const s of [-1, 1]) { orb(mat('#b8401c'), s * 0.34, 1.66, 0, 0.14, 0.17, 0.05); orb(gloss('#e8e2d0'), s * 0.05, 1.59, 0.045, 0.016); box(0.05, 1.7, 0.05, wood(DARK), s * 0.3, 0.8, -0.06); }
+    ring(0.2, 0.03, mat('#c9b98e'), 0, 1.14, 0.03); for (let i = 0; i < 3; i++) orb(gloss('#c79a3a'), 0, 0.95 - i * 0.2, 0.03, 0.05, 0.05, 0.02); rod(0.01, 0.2, 0.34, mat('#a3202a'), 0, 2.02, 0);
+  },
+  jack({ box, ring, orb, root }) {
+    box(0.6, 0.6, 0.6, gloss('#2f5fa0'), 0, 0.3, 0); box(0.62, 0.05, 0.62, gloss('#c79a3a'), 0, 0.62, -0.28, -1.2); for (let i = 0; i < 7; i++) ring(0.13, 0.014, metal(IRON), Math.sin(i) * 0.02, 0.62 + i * 0.065, 0, Math.PI / 2);
+    const h = mannequinHead(); h.position.set(0, 1.22, 0); h.scale.setScalar(1.15); root.add(h); for (const s of [-1, 1]) { orb(gloss('#8f2320'), s * 0.14, 1.42, 0, 0.09, 0.05, 0.06); orb(metal(BRASS), s * 0.24, 1.4, 0, 0.025); } ring(0.13, 0.04, mat('#c9b98e'), 0, 1.08, 0, Math.PI / 2);
+  },
+  drum({ rod, ring }, v) { rod(0.32, 0.32, 0.34, gloss(v < 0.5 ? '#8f2320' : '#2f5fa0'), 0, 0.17, 0); rod(0.31, 0.31, 0.02, mat('#c9bfa2'), 0, 0.35, 0); for (const y of [0.02, 0.33]) ring(0.325, 0.018, metal(BRASS), 0, y, 0, Math.PI / 2); if (v > 0.4) { rod(0.2, 0.2, 0.22, gloss('#c79a3a'), 0.05, 0.47, 0); rod(0.19, 0.19, 0.02, mat('#c9bfa2'), 0.05, 0.59, 0); } },
+  funmirror({ box, orb }, v) { box(1, 2.3, 0.08, gloss('#a07a2c'), 0, 1.15, -0.4); const q = orb(mat('#7d8c95', { roughness: 0.03, metalness: 0.9 }), 0, 1.15, -0.36, 0.42, 1.05, 0.05 + v * 0.08); q.castShadow = false; for (let i = 0; i < 8; i++) for (const s of [-1, 1]) orb(i % 3 ? glow('#ffb040') : mat('#2a2010'), s * 0.46, 0.2 + i * 0.28, -0.35, 0.025); },
+  mask({ orb, box }, v) { const c = gloss(v < 0.5 ? '#c9c0aa' : '#8f2320'); orb(c, 0, 1.75, 0.02, 0.24, 0.32, 0.09); for (const s of [-1, 1]) { orb(mat('#050303'), s * 0.09, 1.82, 0.09, 0.05, 0.035, 0.03); orb(gloss('#a3202a'), s * 0.13, 1.66, 0.075, 0.04, 0.04, 0.02); } orb(mat('#050303'), 0, 1.58, 0.075, 0.12, 0.05, 0.03); box(0.18, 0.02, 0.02, gloss('#e8e2d0'), 0, 1.6, 0.1); },
+  tentpole({ rod, ring }) { rod(0.09, 0.11, 4.4, mat('#c2b392'), 0, 2.2, 0); for (let i = 0; i < 9; i++) ring(0.105, 0.03, mat('#8f2320'), 0, 0.3 + i * 0.5, 0, Math.PI / 2 + 0.35); },
+  podium({ rod, orb, turn }, v) { rod(0.75, 0.88, 0.45, gloss('#2f5fa0'), 0, 0.22, 0); rod(0.5, 0.62, 0.45, gloss('#8f2320'), 0, 0.67, 0); for (let i = 0; i < 10; i++) { const a = i * 0.628; orb(gloss('#c79a3a'), Math.cos(a) * 0.82, 0.25, Math.sin(a) * 0.82, 0.05); } if (v > 0.4) { turn([[0.01, 0], [0.24, 0], [0.24, 0.02], [0.14, 0.03], [0.17, 0.4], [0.01, 0.4]], mat('#0d0b0c'), 0.05, 0.9, 0); } },
+  // --- the garden ---
+  outhouse({ box, orb }) {
+    box(1.1, 2.1, 0.05, wood('#5b5140'), 0, 1.05, -0.3); for (const s of [-1, 1]) box(0.05, 2.1, 0.62, wood('#5b5140'), s * 0.53, 1.05, 0); for (let i = 0; i < 6; i++) box(0.165, 1.95, 0.04, wood(i % 2 ? '#6b5f49' : '#574d3b'), -0.43 + i * 0.172, 1, 0.3);
+    box(1.35, 0.07, 0.95, wood('#3d372b'), 0, 2.22, 0, 0.16); orb(mat('#060505'), 0, 1.6, 0.31, 0.1, 0.1, 0.02); box(0.04, 0.1, 0.05, metal(IRON), 0.4, 1, 0.33);
+  },
+  bench({ box }) { const s = mat('#74736a', { roughness: 0.9 }); box(1.3, 0.09, 0.42, s, 0, 0.46, 0); for (const x of [-0.48, 0.48]) box(0.16, 0.44, 0.36, s, x, 0.22, 0); box(0.4, 0.012, 0.3, mat('#38502c'), 0.3, 0.508, 0); },
+  gnome({ orb, rod }, v) {
+    const coat = gloss(['#2f5fa0', '#3f7a3a', '#8a5a24'][Math.floor(v * 3)]);
+    orb(coat, 0, 0.2, 0, 0.15, 0.2, 0.13); orb(gloss('#c79078'), 0, 0.43, 0.02, 0.095); orb(gloss('#d8d4c8'), 0, 0.33, 0.08, 0.09, 0.13, 0.06); rod(0.004, 0.12, 0.3, gloss('#a3202a'), 0, 0.62, -0.01, -0.12); orb(gloss('#c0705c'), 0, 0.43, 0.12, 0.026);
+    for (const s of [-1, 1]) { orb(gloss('#f0ece0'), s * 0.036, 0.465, 0.095, 0.019); orb(mat('#0a0806'), s * 0.036, 0.465, 0.113, 0.009); orb(gloss('#241a14'), s * 0.07, 0.03, 0.06, 0.055, 0.035, 0.08); rod(0.03, 0.03, 0.2, coat, s * 0.14, 0.25, 0.04, -0.6, 0, s * 0.4); }
+  },
+  bush({ orb }, v) { const r = rng(Math.floor(v * 1e6)); for (let i = 0; i < 9; i++) orb(trim(['#ffffff', 'hedge']), (r() - 0.5) * 0.7, 0.25 + r() * 0.5, (r() - 0.5) * 0.5, 0.2 + r() * 0.14); for (let i = 0; i < 9; i++) orb(gloss('#a3182a'), (r() - 0.5) * 0.9, 0.35 + r() * 0.55, 0.15 + r() * 0.25, 0.045); },
+  barrow({ box, rod, ring, orb }) { box(0.6, 0.06, 0.8, metal(RUST), 0, 0.42, 0); for (const s of [-1, 1]) { box(0.05, 0.28, 0.8, metal(RUST), s * 0.32, 0.56, 0, 0, 0, -s * 0.25); rod(0.018, 0.018, 1.5, wood(OAK), s * 0.24, 0.42, -0.2, Math.PI / 2 - 0.1); box(0.04, 0.4, 0.04, wood(OAK), s * 0.24, 0.2, -0.4); } ring(0.16, 0.035, mat('#1a1714'), 0, 0.2, 0.55, 0, Math.PI / 2); orb(mat('#3a2c1e', { roughness: 1 }), 0, 0.52, 0, 0.27, 0.16, 0.36); rod(0.02, 0.026, 0.4, mat('#a89b79'), 0.05, 0.68, 0.05, 0.4, 0, 0.7); },
+  tomb({ box, turn, orb, root }, v) {
+    const s = mat(v < 0.5 ? '#6f706a' : '#5d615c', { roughness: 0.9 });
+    if (v < 0.6) { box(0.7, 0.75, 0.14, s, 0, 0.4, -0.2); const top = mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.14, 20, 1, false, -Math.PI / 2, Math.PI), s, 0, 0.77, -0.2); top.rotation.x = -Math.PI / 2; root.add(top); } else { box(0.16, 1.2, 0.14, s, 0, 0.6, -0.2); box(0.66, 0.16, 0.14, s, 0, 0.85, -0.2); box(0.5, 0.2, 0.36, s, 0, 0.1, -0.2); }
+    for (let i = 0; i < 4; i++) box(0.4 - i * 0.05, 0.025, 0.01, mat('#24241f'), 0, 0.72 - i * 0.09, -0.125); orb(mat('#33291c', { roughness: 1 }), 0, 0, 0.35, 0.36, 0.1, 0.55); if (v > 0.8) orb(mat('#050403'), 0, 0.03, 0.4, 0.27, 0.09, 0.42);
+    root.rotation.z = (v - 0.5) * 0.22;
+  },
+  fountain({ turn, rod, orb }) {
+    const s = mat('#7a786e', { roughness: 0.85, side: THREE.DoubleSide }), water = mat('#0f1a1c', { roughness: 0.03 });
+    turn([[1.05, 0], [1.2, 0], [1.2, 0.5], [1.25, 0.55], [1.25, 0.62], [1.05, 0.62], [1.02, 0.2], [0.01, 0.2]], s, 0, 0, 0); rod(1.05, 1.05, 0.02, water, 0, 0.48, 0); turn([[0.16, 0], [0.12, 0.7], [0.2, 0.95], [0.62, 1.15], [0.66, 1.25], [0.5, 1.2], [0.01, 1.12]], s, 0, 0.2, 0); rod(0.55, 0.55, 0.02, water, 0, 1.39, 0);
+    turn([[0.17, 0], [0.1, 0.35], [0.14, 0.6], [0.05, 0.75]], s, 0, 1.35, 0); orb(s, 0, 2.18, 0.02, 0.09, 0.12, 0.1); for (const k of [-1, 1]) { orb(gloss('#3a0806'), k * 0.032, 2.17, 0.105, 0.012, 0.05, 0.01); rod(0.03, 0.045, 0.5, s, k * 0.2, 2, 0.08, -0.4, 0, k * 1.3); }
+  },
+  tree({ rod, orb }, v) {
+    const r = rng(Math.floor(v * 1e6)), bark = wood('#40362c'); rod(0.2, 0.36, 2.2, bark, 0, 1.1, 0, 0.05, 0, 0.04);
+    const grow = (x, y, z, a, b, l, t) => { if (t < 0.018) return; const nx = x + Math.sin(a) * Math.cos(b) * l, ny = y + Math.cos(a) * l, nz = z + Math.sin(a) * Math.sin(b) * l; const m = rod(t * 0.65, t, l * 1.05, bark, (x + nx) / 2, (y + ny) / 2, (z + nz) / 2); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx - x, ny - y, nz - z).normalize()); for (let k = 0; k < 2; k++) grow(nx, ny, nz, a + (r() - 0.35) * 0.9, b + (r() - 0.5) * 2.4, l * 0.76, t * 0.62); };
+    for (let i = 0; i < 4; i++) grow(0, 1.9 + r() * 0.3, 0, 0.5 + r() * 0.5, i * 1.57 + r(), 1, 0.13);
+    rod(0.006, 0.006, 0.9, mat('#8d7a55'), 0.7, 2.6, 0); orb(gloss('#e2d8c8'), 0.7, 2.08, 0, 0.07); rod(0.02, 0.1, 0.22, mat('#6b3f7a'), 0.7, 1.94, 0); // somebody hung up a doll
+  },
+  // --- middles of rooms ---
+  column({ rod, box }) { const s = mat('#8a8678', { roughness: 0.7 }); rod(0.26, 0.3, 2.5, s, 0, 1.5, 0); box(0.8, 0.25, 0.8, s, 0, 0.12, 0); box(0.76, 0.24, 0.76, s, 0, 2.88, 0); },
+  stonepillar({ rod, box }) { const s = mat('#575049', { roughness: 0.95 }); for (let i = 0; i < 6; i++) rod(0.42 + (i % 2) * 0.04, 0.44 + ((i + 1) % 2) * 0.05, 0.5, s, (i % 2) * 0.03, 0.25 + i * 0.5, 0); box(1, 0.2, 1, s, 0, 0.1, 0); box(1.05, 0.25, 1.05, s, 0, 2.88, 0); },
+  roundtable({ rod, turn, orb }) { rod(0.8, 0.8, 0.05, wood(OAK), 0, 0.78, 0); turn([[0.35, 0], [0.3, 0.06], [0.08, 0.2], [0.12, 0.45], [0.07, 0.76]], wood(DARK), 0, 0, 0); for (let i = 0; i < 6; i++) { const a = i * 1.047; rod(0.13, 0.11, 0.015, gloss(WHITE), Math.cos(a) * 0.55, 0.815, Math.sin(a) * 0.55); } rod(0.03, 0.03, 0.2, mat('#d3c9ac'), 0, 0.9, 0); orb(glow('#ff9a3a'), 0, 1.03, 0, 0.012, 0.03, 0.012); },
+  sarcophagus({ box, orb, rod }, v) { const s = mat('#6b655a', { roughness: 0.9 }); box(1, 0.2, 1.7, s, 0, 0.1, 0); box(0.8, 0.6, 1.5, s, 0, 0.5, 0); box(0.86, 0.16, 1.56, s, v < 0.5 ? 0.24 : 0, 0.88, 0, 0, v < 0.5 ? 0.18 : 0); if (v < 0.5) box(0.3, 0.02, 1.2, mat('#030202'), -0.24, 0.805, 0); orb(s, 0.1, 1, -0.5, 0.13, 0.1, 0.16); orb(s, 0.1, 0.98, 0.1, 0.2, 0.09, 0.5); rod(0.02, 0.02, 0.8, metal(IRON), 0.1, 1.07, 0.15, Math.PI / 2); },
   // --- rites ---
   well({ turn, box, rod, orb }) {
     const stone = mat('#66645d', { roughness: 0.95 });
@@ -231,6 +347,7 @@ const MAKE = {
 
 export function prop(kind, v) {
   const k = kit();
+  if (!MAKE[kind]) throw new Error(`no such prop: ${kind}`);
   MAKE[kind](k, v);
   const holder = new THREE.Group(); // keeps the prop's own twist apart from the way it faces
   holder.add(k.root);

@@ -72,7 +72,7 @@
 
 <main id="menu" class="screen"><div class="card">
   <h1>HUSH</h1>
-  <p>Up to six friends. A house of lost dolls. One mother, who is blind.<br>She listens to your <b>real microphone</b>. If you scream, she comes.</p>
+  <p>Up to six friends. Five places full of lost dolls. One mother, who is blind.<br>She listens to your <b>real microphone</b>. If you scream, she comes.</p>
   <label>Your name<input id="name" type="text" maxlength="14" autocomplete="off"></label>
   <label><input id="echo" type="checkbox" checked> Let the house repeat things I say. Clips stay in the players' open tabs and are never saved.</label>
   <label><input id="calm" type="checkbox"> Fewer flashes and less shaking</label>
@@ -90,8 +90,9 @@
   <p id="micstate"></p>
   <div class="bar"><i id="level"></i></div>
   <label>Mic sensitivity: normal talking should reach about a third<input class="sens" type="range" min="0.2" max="5" step="0.1"></label>
+  <label id="where">Where <select id="place"><option value="">Surprise us</option></select></label>
   <div class="row"><button id="go">Go inside</button><span id="wait" class="dim">Waiting for the host to open the door.</span></div>
-  <p class="dim">Find the dolls and carry them back to the nursery, one each at a time. Finish the two tasks on your list. Then the front door opens in the far corner, and you run. Every night has different tasks, monsters and rules.</p>
+  <p class="dim">Find the dolls and carry them back to the nursery, one each at a time. Finish the two tasks on your list. Then the front door opens in the far corner, and you run. Every round has a different place, floor plan, tasks, monsters and rules.</p>
 </div></main>
 
 <div id="pause" class="screen" style="background:#040303d0" hidden><div class="card">

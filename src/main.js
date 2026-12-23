@@ -1,5 +1,6 @@
 // Glue: screens, input, your own body, and turning host snapshots into something to be afraid of.
 import { Level, CELL, N, NIGHTS, SYMBOLS, cellOf, centre, dist } from './level.js';
+import { PLACES } from './places.js';
 import { Sim, findUse, REVIVE_TIME } from './sim.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
@@ -59,7 +60,7 @@ $('code').value = location.hash.slice(1).toUpperCase().slice(0, 6);
 let screen = 'menu';
 let mic = 0;
 const me = { x: 0, z: 0, yaw: 0, pitch: 0, m: 0, light: true, dance: false, breath: 1, tired: false, bob: 0, y: 1.6, placed: false, walked: 0 };
-const fx = { fear: 0, red: 0, black: 0, dark: 0, shade: null, shadeFor: 0, haunt: 25, giggle: 8, sayUntil: 0, dieAt: 0, notice: 0, remember: 0, bolt: 9, figure: false, high: 0, crank: 0, pageUntil: 0 };
+const fx = { fear: 0, red: 0, black: 0, dark: 0, shade: null, shadeFor: 0, haunt: 25, giggle: 8, sayUntil: 0, dieAt: 0, notice: 0, remember: 0, bolt: 9, figure: false, high: 0, crank: 0, pageUntil: 0, quake: 0, rides: 0, drip: 5 };
 const held = new Set();
 
 function show(name) {
@@ -120,7 +121,8 @@ function enterLobby() {
   $('error').textContent = '';
   $('roomcode').textContent = net.code;
   $('link').value = `${location.origin}${location.pathname}#${net.code}`;
-  $('go').hidden = $('again').hidden = !net.isHost;
+  $('go').hidden = $('again').hidden = $('where').hidden = !net.isHost;
+  if ($('place').options.length === 1) for (const [id, p] of Object.entries(PLACES)) $('place').add(new Option(`${p.name}: ${p.line}`, id));
   $('wait').hidden = $('wait2').hidden = net.isHost;
   $('micstate').textContent = sound.hasMic
     ? 'Your mic is live. This is how loud you are to her:'
@@ -153,7 +155,8 @@ function onLeft(id) {
 }
 
 $('go').onclick = $('again').onclick = () => {
-  const msg = { t: 'start', seed: crypto.getRandomValues(new Uint32Array(1))[0], ids: [...net.roster.keys()] };
+  const [seed, roll] = crypto.getRandomValues(new Uint32Array(2)), fresh = Object.keys(PLACES).filter((p) => p !== level?.place); // never the same twice running
+  const msg = { t: 'start', seed, place: $('place').value || fresh[roll % fresh.length], ids: [...net.roster.keys()] };
   net.broadcast(msg);
   start(msg);
   sim = new Sim(level, msg.ids, (e) => { net.broadcast({ t: 'e', e }); onEvent(e); });
@@ -163,7 +166,7 @@ function onMessage(from, msg) {
   if (net.isHost) {
     if (msg.t === 'joined' && sim && !sim.over) {
       sim.add(from, 0, false); // too late for a body: watches as a ghost until the next round
-      net.sendTo(from, { t: 'start', seed: level.seed, ids: [] });
+      net.sendTo(from, { t: 'start', seed: level.seed, place: level.place, moved: level.moved, ids: [] });
     } else if (msg.t === 's') sim?.report(from, msg);
     else if (msg.t === 'act') sim?.act(from, msg);
   } else if (msg.t === 'start') start(msg);
@@ -173,13 +176,15 @@ function onMessage(from, msg) {
 
 // --- a round ---
 function start(msg) {
-  console.log('[level] seed', msg.seed);
-  level = new Level(msg.seed);
+  level = new Level(msg.seed, msg.place);
+  if (msg.moved?.length) level.apply(msg.moved);
+  console.log('[level] seed', level.seed, level.place, level.night);
   S = { players: new Map(), dolls: [], mother: null, still: { on: false }, double: { on: false }, moth: { on: false }, thief: { on: false }, items: [], rites: [], salts: [], home: 0, finale: false };
   sim = null;
   world.build(level, [...net.roster.values()]);
   sound.level = level;
   sound.startAmbience();
+  sound.setPlace(level.spec);
   Object.assign(me, { placed: false, pitch: 0, breath: 1, tired: false, dance: false, light: true });
   Object.assign(fx, { fear: 0, red: 0, black: 1, dark: 0, shade: null, haunt: 40, dieAt: 0, bolt: 9, high: 0 });
   $('page').hidden = true;
@@ -187,7 +192,7 @@ function start(msg) {
   show('game');
   lock();
   const [title, hint] = NIGHTS[level.night];
-  say(`${title.toUpperCase()}\n${hint}\n\nBring ${level.dolls.length} lost dolls back to this nursery and finish the list.\nShe is blind. She can hear you. You, at your desk.`, 10);
+  say(`${level.spec.name.toUpperCase()}\n${level.spec.line}\n\n${title}. ${hint}\n\nBring ${level.dolls.length} lost dolls back to this nursery and finish the list.\nShe is blind. She can hear you. You, at your desk.`, 12);
 }
 
 const near = (cur, next) => {
@@ -271,7 +276,15 @@ function onEvent(e) {
     setTimeout(() => sound.chicken(e.x, e.z), 700);
   } else if (e.k === 'cry') sound.sob(e.x, e.z);
   else if (e.k === 'honk') { sound.honk(e.x, e.z); if (far < 9) fx.dark = 0.25; }
-  else if (e.k === 'thunder') { fx.bolt = 0; fx.figure = Math.random() < 0.35; sound.thunder(level.night === 'storm'); }
+  else if (e.k === 'thunder') {
+    if (level.spec.noise === 'tremor') { fx.quake = 5; sound.tremor(); }
+    else if (level.spec.noise === 'rides') { fx.rides = 5; const at = level.centres.filter((c) => c.kind === 'carousel').sort((a, b) => dist(a, me) - dist(b, me)); sound.rideTune(at.length ? at : [centre(60)]); }
+    else { fx.bolt = 0; fx.figure = Math.random() < 0.35; sound.thunder(level.night === 'storm'); }
+  } else if (e.k === 'shift') {
+    if (!net.isHost) level.apply(e.edges); // the host's rules already moved them
+    world.shell();
+    sound.creepHedge();
+  }
   else if (e.k === 'page') {
     if (!mine) return;
     sound.rustle();
@@ -512,6 +525,9 @@ function frame(ms) {
     }
   });
   fx.bolt += dt;
+  fx.quake = Math.max(0, fx.quake - dt);
+  fx.rides = Math.max(0, fx.rides - dt);
+  if (level.place === 'catacombs' && (fx.drip -= dt) <= 0) { fx.drip = 1 + Math.random() * 5; sound.drip(); }
   fx.high += ((mine?.buff > 0 ? 1 : 0) - fx.high) * Math.min(1, dt * 3);
   const flash = set.calm ? Math.max(0, 0.3 - fx.bolt * 0.3) : fx.bolt < 0.08 ? 1 : fx.bolt < 0.16 ? 0.15 : Math.max(0, 0.9 - (fx.bolt - 0.16) * 1.7);
   if (t > fx.pageUntil) $('page').hidden = true;
@@ -536,10 +552,10 @@ function frame(ms) {
     if (stream && Math.random() < 0.3) sound.remember(p.id, stream);
   }
 
-  const shake = set.calm ? 0 : fx.fear ** 3 * 0.02;
+  const shake = set.calm ? 0 : fx.fear ** 3 * 0.02 + Math.min(1, fx.quake) * 0.018;
   world.draw({
     t, people: S.players, dolls: S.dolls, mother: S.mother, still: S.still, double: S.double, shade: fx.shade, finale: S.finale,
-    moth: S.moth, thief: S.thief, items: S.items, rites: S.rites, salts: S.salts, flash, figure: fx.figure, high: fx.high,
+    moth: S.moth, thief: S.thief, items: S.items, rites: S.rites, salts: S.salts, flash, figure: fx.figure, rides: fx.rides > 0, high: fx.high,
     living, hidden: mine?.closet >= 0, bob: me.bob, holding: mine?.item != null ? level.items[mine.item].kind : null,
     me: { id: net.id, x: me.x, y: me.y, z: me.z, yaw: me.yaw + (Math.random() - 0.5) * shake, pitch: me.pitch + (Math.random() - 0.5) * shake, roll: Math.sin(me.bob / 2) * 0.006 },
     torch: me.light && living && mine.closet < 0 && !(mine.nolight > 0), dark: fx.dark > 0,

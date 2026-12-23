@@ -317,6 +317,24 @@ export class Sound {
     if (Math.random() < 0.5) { this.tone('square', 233, 228, 0.35, 0.3, o); this.tone('square', 294, 288, 0.35, 0.3, o); return; }
     for (let i = 0; i < 9; i++) this.tone('sawtooth', rand(75, 125), rand(55, 80), 0.09, 0.6, o, i * 0.065); // a classic
   }
+  // spec: where we are. Wind and rain belong to some places only.
+  setPlace(spec) { this.spec = spec; this.rain.gain.value = spec.rain; }
+  tremor() {
+    this.hiss('lowpass', 160, 45, 1, 5, 2.4, null, 0, 0.5);
+    this.tone('sawtooth', 34, 27, 4.6, 0.7, null, 0, 0.6, 0.2);
+    for (let i = 0; i < 9; i++) { const o = this.at(this.me.x + rand(-6, 6), 2.5, this.me.z + rand(-6, 6)); this.hiss('bandpass', rand(500, 1500), 200, 2, rand(0.1, 0.4), 1.3, o, rand(0.3, 4)); }
+  }
+  drip() { const o = this.at(this.me.x + rand(-9, 9), 0, this.me.z + rand(-9, 9), { ref: 3 }); this.tone('sine', rand(900, 1500), rand(1700, 2500), 0.07, 0.35, o); }
+  // Entry of the Gladiators (Fucik, 1897), on an organ that has been out in the rain.
+  rideTune(places) {
+    const tune = [12, 11, 12, 11, 10, 11, 10, 9, 8, 9, 8, 7, 6, 7, 6, 5, 4, 5, 7, 9, 12, 11, 12, 16];
+    for (const p of places.slice(0, 2)) {
+      const o = this.at(p.x, 2.5, p.z, { ref: 9, roll: 0.9 });
+      tune.forEach((s, i) => { const sag = 1 - (i > 18 ? (i - 18) * 0.02 : 0); this.tone('square', hz(s, 392) * sag, hz(s, 388) * sag, 0.19, 0.15, o, i * 0.21, 0.01, 0.02); if (i % 2 === 0) this.tone('triangle', hz(i % 4 ? 7 : 0, 98), hz(i % 4 ? 7 : 0, 97), 0.16, 0.4, o, i * 0.21); });
+    }
+  }
+  creepHedge() { for (let i = 0; i < 12; i++) this.hiss('bandpass', rand(1500, 3800), rand(900, 2000), 1.2, rand(0.2, 0.6), 0.5, this.at(this.me.x + rand(-7, 7), 1, this.me.z + rand(-7, 7)), rand(0.4, 2.6), 0.1); }
+
   thunder(storm) {
     const v = storm ? 1 : 0.7;
     this.hiss('lowpass', 3000, 60, 0.6, 3.6, 1.1 * v, this.reverb, 0.35, 0.02);
@@ -447,6 +465,15 @@ export class Sound {
     s.playbackRate.value = rand(0.82, 0.98);
     const g = this.ctx.createGain();
     g.gain.value = 1.6;
+    if (this.spec?.lamp === 'tube' && Math.random() < 0.5) { // the asylum's loudspeakers
+      const tin = this.ctx.createBiquadFilter();
+      tin.type = 'bandpass'; tin.frequency.value = 1500; tin.Q.value = 1.6;
+      this.tone('sine', 660, 660, 0.35, 0.12, this.reverb); this.tone('sine', 520, 520, 0.5, 0.12, this.reverb, 0.35);
+      s.connect(g).connect(tin);
+      tin.connect(this.reverb); tin.connect(this.master);
+      s.start(this.ctx.currentTime + 1);
+      return;
+    }
     s.connect(g).connect(this.at(x, 1.6, z, { ref: 3 }));
     s.start();
   }

@@ -5,7 +5,16 @@ difficulty for people is a guess until a group has played.
 
 ## A round
 
-`Level` draws all of this from the seed:
+`Level` draws all of this from the seed. The host may pick the place; "Surprise us" never repeats the
+last one.
+
+| Place | Floor plan | Trick |
+|---|---|---|
+| St. Agnes' Home | Crooked maze with square rooms | Thunder deafens Mother |
+| Asylum | Three long corridors, a door every few steps | Echoes also come over loudspeakers |
+| Catacombs | Winding tunnels, ragged chambers, few loops | Tremors instead of thunder |
+| Funfair | Large tents side by side, little to hide behind | Carousels start up and deafen Mother |
+| Hedge garden | Rings round a fountain, open sky | Up to seven hedges move with each thunderclap |
 
 - **The night**: ordinary, storm, blackout, fog, swollen heads, endless chickens or a light-sleeping
   Mother (`NIGHTS` in `src/level.js`).
@@ -15,12 +24,15 @@ difficulty for people is a guess until a group has played.
   - light three candles within 75 s of each other
   - crank the generator for 11 s: loud, and it turns every lamp on
   - ring three bells in the order written on a wall; a wrong bell calls Mother
-- **Rooms** with their own surfaces and furniture: ward, bathroom, library, chapel, kitchen, cellar.
+- **Rooms** with their own surfaces and furniture, from the list of the place in `src/places.js`.
 - **Things to find**: flash camera (blinds all but Mother), salt (a ring nothing crosses for 40 s),
   music box (holds Mother for 11 s), pep pills, and diary pages with hints.
 - **Toys**: piano, toilet and gramophone. All of them attract Mother.
 
-Thunder deafens Mother for 5 s, which is the time to run or talk.
+Thunder, a tremor or the carousel tune deafens Mother for 5 s, which is the time to run or talk.
+
+To add a place: an entry in `PLACES`, a floor plan in `LAYOUTS`, and paint and props for any new names.
+`npm test` then checks its maps. It does not catch a missing texture or prop: look at the rooms too.
 
 ## What hunts you
 
@@ -53,7 +65,8 @@ Only Nibbles enters the nursery until the dolls are in bed and both rites are do
 
 | File | Job |
 |---|---|
-| `src/level.js` | House generation, paths, collision, sight |
+| `src/places.js` | The five places: floor plans, looks, furniture lists |
+| `src/level.js` | Map generation, paths, collision, sight |
 | `src/sim.js` | Rules and monsters (host only) |
 | `src/net.js` | Rooms, roster, voice calls |
 | `src/audio.js` | All sound, made in code, plus mic level and echoes |

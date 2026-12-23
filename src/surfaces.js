@@ -163,8 +163,74 @@ const WALLS = {
   chapel: { rough: 0.85, bump: 4, draw(g, w, h, r) { blocks(g, w, h, r, { colour: '#6b6963', grout: '#1f1d1a', bw: 128, bh: 64, gap: 4, shift: 64, vary: 0.35 }); } },
   kitchen: { rough: 0.5, bump: 2.5, draw(g, w, h, r) { g.fillStyle = '#94834f'; g.fillRect(0, 0, w, h); blocks(g, w, h, r, { colour: '#b0a88c', grout: '#2b2414', bw: 32, bh: 32, gap: 1.5, vary: 0.2, from: h * 0.42 }); g.fillStyle = '#5a2a1e'; g.fillRect(0, h * 0.42 - 10, w, 10); } },
   cellar: { rough: 0.8, bump: 4.5, draw(g, w, h, r) { blocks(g, w, h, r, { colour: '#6e4234', grout: '#241c18', bw: 64, bh: 24, gap: 2.5, shift: 32, vary: 0.45 }); } },
+  // the asylum
+  corridor: { rough: 0.4, bump: 2, draw(g, w, h, r) { g.fillStyle = '#9aa294'; g.fillRect(0, 0, w, h); g.fillStyle = '#55705f'; g.fillRect(0, h * 0.55, w, h * 0.45); g.fillStyle = '#1f2a24'; g.fillRect(0, h * 0.55 - 7, w, 7); g.fillStyle = '#2b2f2b'; g.fillRect(0, h - 26, w, 26); peel(g, w, h, r, 12, '#6d6a60'); } },
+  padded: { rough: 0.8, bump: 5, draw(g, w, h, r) {
+    g.fillStyle = '#a39a80'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < 6; y++) for (let x = 0; x < 8; x++) { const s = 64, cx = x * s + s / 2, cy = y * s + s / 2, q = g.createRadialGradient(cx - 6, cy - 8, 2, cx, cy, 44); q.addColorStop(0, '#c9bf9f'); q.addColorStop(0.7, '#978d72'); q.addColorStop(1, '#3a3427'); g.fillStyle = q; g.fillRect(x * s, y * s, s, s); }
+    for (let y = 0; y <= 6; y++) for (let x = 0; x <= 8; x++) { g.fillStyle = '#1d1810'; g.beginPath(); g.arc(x * 64, y * 64, 5, 0, 7); g.fill(); }
+  } },
+  surgery: { rough: 0.14, bump: 2.5, draw: (g, w, h, r) => blocks(g, w, h, r, { colour: '#a9bdb6', grout: '#26332f', bw: 42.66, bh: 42.66, gap: 1.5, vary: 0.1 }) },
+  archive: { rough: 0.7, bump: 2, draw: papered('#77705a', '#6e6751', '#5e5640', '#3f3a30') },
+  // the catacombs
+  tunnel: { rough: 0.95, bump: 6, draw: (g, w, h, r) => rock(g, w, h, r, '#5b5046') },
+  ossuary: { rough: 0.75, bump: 4.5, draw(g, w, h, r) {
+    g.fillStyle = '#15100c'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 11; x++) {
+      const cx = ((x + (y % 2) / 2) * 48) % w, cy = y * 48 + 24, k = 0.75 + r() * 0.35;
+      if (y % 4 === 3) { for (let i = 0; i < 3; i++) { g.fillStyle = shade('#a3936f', k - i * 0.1); g.beginPath(); g.arc(cx - 16 + i * 16, cy + (i % 2) * 14 - 6, 8, 0, 7); g.fill(); g.fillStyle = '#241a10'; g.beginPath(); g.arc(cx - 16 + i * 16, cy + (i % 2) * 14 - 6, 3, 0, 7); g.fill(); } continue; }
+      g.fillStyle = shade('#a89a78', k); g.beginPath(); g.ellipse(cx, cy - 4, 20, 19, 0, 0, 7); g.fill(); g.fillRect(cx - 11, cy + 8, 22, 13);
+      g.fillStyle = '#0c0806'; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(cx + s * 8, cy, 5.5, 6.5, s * 0.2, 0, 7); g.fill(); }
+      g.beginPath(); g.moveTo(cx, cy + 5); g.lineTo(cx - 3, cy + 11); g.lineTo(cx + 3, cy + 11); g.fill();
+      for (let i = -2; i <= 2; i++) g.fillRect(cx + i * 4 - 0.6, cy + 14, 1.3, 7);
+    }
+  } },
+  crypt: { rough: 0.8, bump: 4, draw(g, w, h, r) {
+    blocks(g, w, h, r, { colour: '#6a645a', grout: '#1a1713', bw: 128, bh: 48, gap: 3, shift: 64, vary: 0.3 });
+    for (const x of [64, 320]) { g.fillStyle = '#080605'; g.beginPath(); g.moveTo(x, 270); g.lineTo(x, 130); g.arc(x + 64, 130, 64, Math.PI, 0); g.lineTo(x + 128, 270); g.fill(); g.strokeStyle = '#8b8375'; g.lineWidth = 9; g.stroke(); g.fillStyle = '#94866a'; g.beginPath(); g.ellipse(x + 34, 252, 17, 15, 0, 0, 7); g.fill(); g.fillRect(x + 48, 252, 70, 8); g.fillRect(x + 52, 240, 60, 6); }
+  } },
+  flooded: { rough: 0.22, bump: 4.5, draw: (g, w, h, r) => { blocks(g, w, h, r, { colour: '#4a5648', grout: '#121613', bw: 64, bh: 24, gap: 2.5, shift: 32, vary: 0.5 }); blotches(g, w, h, r, 16, '40,70,40', 60, 0.5); } },
+  // the funfair
+  bigtop: { rough: 0.85, bump: 1.2, draw: (g, w, h, r) => canvasStripes(g, w, h, r, '#8f2320', '#c2b392') },
+  sideshow: { rough: 0.85, bump: 1.2, draw(g, w, h, r) {
+    canvasStripes(g, w, h, r, '#1f2f5c', '#23376b');
+    for (let i = 0; i < 26; i++) { const x = r() * w, y = r() * h, s = 6 + r() * 13; g.fillStyle = '#c79a3a'; g.beginPath(); for (let k = 0; k < 10; k++) { const a = (k * Math.PI) / 5 - Math.PI / 2, q = k % 2 ? s * 0.42 : s; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); }
+  } },
+  mirrors: { rough: 0.06, bump: 0.8, draw(g, w, h, r) {
+    for (let x = 0; x < w; x += 128) { const q = g.createLinearGradient(x, 0, x + 128, h); q.addColorStop(0, '#5b6a74'); q.addColorStop(0.45, '#c3d0d6'); q.addColorStop(0.55, '#7d8c95'); q.addColorStop(1, '#3a464e'); g.fillStyle = q; g.fillRect(x, 0, 128, h); g.strokeStyle = '#a07a2c'; g.lineWidth = 12; g.strokeRect(x, 0, 128, h); for (let y = 12; y < h; y += 32) { g.fillStyle = '#ffe2a0'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); } }
+    cracks(g, w, h, r, 5);
+  } },
+  backstage: { rough: 0.8, bump: 2.5, draw: (g, w, h, r) => { planks(g, w, h, r, '#6e5638', 85, true); for (let i = 0; i < 4; i++) { const x = r() * (w - 90), y = 40 + r() * 120; g.save(); g.translate(x, y); g.rotate((r() - 0.5) * 0.2); g.fillStyle = ['#a88f55', '#9c4a34', '#47685f'][i % 3]; g.fillRect(0, 0, 84, 116); g.fillStyle = '#1b120b'; g.font = 'bold 24px serif'; g.textAlign = 'center'; g.fillText(['CLOWN', 'TONIGHT', 'FREAKS', 'GONE'][i], 42, 30, 76); g.beginPath(); g.arc(42, 72, 25, 0, 7); g.fill(); g.restore(); } } },
+  midway: { rough: 0.7, bump: 2.5, draw(g, w, h, r) { planks(g, w, h, r, '#a08a5c', 48, true); g.fillStyle = '#7f2a22'; g.fillRect(0, 0, w, 74); for (let x = 0; x < w; x += 64) { g.fillStyle = (x / 64) % 2 ? '#c8b88f' : '#7f2a22'; g.beginPath(); g.arc(x + 32, 74, 32, 0, Math.PI); g.fill(); } } },
+  // the garden
+  hedge: { rough: 0.9, bump: 5, draw: (g, w, h, r) => leaves(g, w, h, r) },
+  roses: { rough: 0.85, bump: 5, draw(g, w, h, r) { leaves(g, w, h, r); for (let i = 0; i < 46; i++) { const x = r() * w, y = r() * h, s = 6 + r() * 8; for (let k = 0; k < 4; k++) { g.fillStyle = shade('#a3182a', 1.1 - k * 0.2); g.beginPath(); g.arc(x + (r() - 0.5) * 3, y + (r() - 0.5) * 3, s * (1 - k * 0.22), 0, 7); g.fill(); } } } },
+  fountain: { rough: 0.9, bump: 5, draw(g, w, h, r) { leaves(g, w, h, r); g.save(); g.beginPath(); g.rect(0, h * 0.6, w, h); g.clip(); blocks(g, w, h, r, { colour: '#77766c', grout: '#24241f', bw: 85.33, bh: 40, gap: 3, shift: 42, vary: 0.3, from: h * 0.6 }); g.restore(); blotches(g, w, h, r, 10, '40,66,30', 50, 0.6); } },
+  graveyard: { rough: 0.6, bump: 4, draw(g, w, h, r) { leaves(g, w, h, r, 0.45); g.fillStyle = '#57554e'; g.fillRect(0, h * 0.78, w, h * 0.22); for (let x = 16; x < w; x += 32) { g.fillStyle = '#0c0d0e'; g.fillRect(x - 3, h * 0.24, 7, h * 0.56); g.beginPath(); g.moveTo(x - 8, h * 0.25); g.lineTo(x, h * 0.15); g.lineTo(x + 8, h * 0.25); g.fill(); } g.fillStyle = '#0c0d0e'; for (const y of [0.32, 0.72]) g.fillRect(0, h * y, w, 7); } },
+  glasshouse: { rough: 0.1, bump: 2, draw(g, w, h, r) {
+    const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, '#3a5560'); q.addColorStop(1, '#23382f'); g.fillStyle = q; g.fillRect(0, 0, w, h);
+    leaves(g, w, h, r, 0.25, 500); g.fillStyle = 'rgba(120,160,165,.28)'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#c4c2b2'; for (let x = 0; x <= w; x += 85.33) g.fillRect(x - 5, 0, 10, h); for (const y of [0, 0.36, 0.7]) g.fillRect(0, h * y, w, 9); g.fillStyle = '#8a8776'; g.fillRect(0, h * 0.72, w, h * 0.28);
+  } },
 };
 const FLOORS = {
+  corridor: { rough: 0.24, bump: 1.6, draw(g, w, h) { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#6d7468' : '#59615a'; g.fillRect(x * 128, y * 128, 128, 128); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 2; g.strokeRect(x * 128, y * 128, 128, 128); } } },
+  padded: { rough: 0.85, bump: 4, draw(g, w, h, r) { WALLS.padded.draw(g, w, h, r); g.drawImage(g.canvas, 0, 0, w, 128, 0, 384, w, 128); } },
+  surgery: { rough: 0.12, bump: 2, draw(g, w, h, r) { blocks(g, w, h, r, { colour: '#8fa39c', grout: '#222b28', bw: 64, bh: 64, gap: 1.5, vary: 0.1 }); g.fillStyle = '#161a19'; g.beginPath(); g.arc(256, 256, 24, 0, 7); g.fill(); blotches(g, w, h, r, 4, '90,10,6', 70, 0.8); } },
+  archive: { rough: 0.6, bump: 3, draw: (g, w, h, r) => { planks(g, w, h, r, '#4c4030', 64); for (let i = 0; i < 26; i++) { g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = shade('#b5aa86', 0.7 + r() * 0.4); g.fillRect(0, 0, 26, 36); g.restore(); } } },
+  tunnel: { rough: 0.95, bump: 5, draw(g, w, h, r) { g.fillStyle = '#4a3d30'; g.fillRect(0, 0, w, h); blotches(g, w, h, r, 40, '25,18,10', 60, 0.5); for (let i = 0; i < 260; i++) { g.fillStyle = shade('#6d5f4e', 0.6 + r() * 0.7); g.beginPath(); g.ellipse(r() * w, r() * h, 2 + r() * 9, 2 + r() * 6, r() * 3, 0, 7); g.fill(); } } },
+  ossuary: { rough: 0.8, bump: 4, draw(g, w, h, r) { FLOORS.tunnel.draw(g, w, h, r); for (let i = 0; i < 34; i++) { g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = shade('#a99a76', 0.7 + r() * 0.4); g.fillRect(-14, -2, 28, 4); for (const s of [-1, 1]) { g.beginPath(); g.arc(s * 14, -2, 3.6, 0, 7); g.arc(s * 14, 2, 3.6, 0, 7); g.fill(); } g.restore(); } } },
+  crypt: { rough: 0.6, bump: 4, draw: (g, w, h, r) => { blocks(g, w, h, r, { colour: '#5b564d', grout: '#12100d', bw: 128, bh: 256, gap: 4, vary: 0.35 }); g.fillStyle = 'rgba(15,12,9,.7)'; g.textAlign = 'center'; g.font = '22px serif'; for (let y = 0; y < 2; y++) for (let x = 0; x < 4; x++) { g.fillText('HERE LIES', x * 128 + 64, y * 256 + 80); g.fillText('NOBODY', x * 128 + 64, y * 256 + 112); } } },
+  flooded: { rough: 0.03, bump: 0.5, draw(g, w, h, r) { g.fillStyle = '#10140f'; g.fillRect(0, 0, w, h); blotches(g, w, h, r, 20, '40,52,34', 90, 0.4); } },
+  bigtop: { rough: 0.95, bump: 3, draw: (g, w, h, r) => sawdust(g, w, h, r, '#7d6440') }, sideshow: { rough: 0.95, bump: 3, draw: (g, w, h, r) => sawdust(g, w, h, r, '#6a5a44') },
+  midway: { rough: 0.7, bump: 3, draw: (g, w, h, r) => { sawdust(g, w, h, r, '#5b4c38'); for (let i = 0; i < 30; i++) { g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = ['#b9a14a', '#a3423a', '#5a7f9a'][i % 3]; g.fillRect(0, 0, 9, 17); g.restore(); } } },
+  mirrors: { rough: 0.08, bump: 1, draw(g, w, h) { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#8e2a3a' : '#17161a'; g.beginPath(); g.moveTo(x * 128 + 64, y * 128); g.lineTo(x * 128 + 128, y * 128 + 64); g.lineTo(x * 128 + 64, y * 128 + 128); g.lineTo(x * 128, y * 128 + 64); g.fill(); g.fillStyle = (x + y) % 2 ? '#17161a' : '#b9ae96'; g.beginPath(); g.arc(x * 128 + 64, y * 128 + 64, 17, 0, 7); g.fill(); } } },
+  backstage: { rough: 0.7, bump: 3, draw: (g, w, h, r) => planks(g, w, h, r, '#5f4a30', 85) },
+  hedge: { rough: 0.95, bump: 4, draw: (g, w, h, r) => gravel(g, w, h, r) },
+  roses: { rough: 0.95, bump: 4, draw: (g, w, h, r) => { grass(g, w, h, r); for (let i = 0; i < 70; i++) { g.fillStyle = shade('#a3182a', 0.6 + r() * 0.6); g.beginPath(); g.ellipse(r() * w, r() * h, 5, 3, r() * 3, 0, 7); g.fill(); } } },
+  graveyard: { rough: 0.95, bump: 4, draw: (g, w, h, r) => grass(g, w, h, r) },
+  fountain: { rough: 0.4, bump: 4, draw: (g, w, h, r) => { blocks(g, w, h, r, { colour: '#6f6e66', grout: '#1f2a18', bw: 128, bh: 128, gap: 5, shift: 64, vary: 0.3 }); blotches(g, w, h, r, 14, '40,62,28', 50, 0.6); } },
+  glasshouse: { rough: 0.35, bump: 3, draw: (g, w, h, r) => blocks(g, w, h, r, { colour: '#8a6650', grout: '#2c1f17', bw: 64, bh: 64, gap: 3, vary: 0.35 }) },
   hall: { rough: 0.55, bump: 3, draw: (g, w, h, r) => planks(g, w, h, r, '#58432f', 64) },
   nursery: { rough: 0.6, bump: 2.5, draw: (g, w, h, r) => planks(g, w, h, r, '#6d5338', 64) },
   ward: { rough: 0.3, bump: 2, draw: (g, w, h, r) => blocks(g, w, h, r, { colour: '#7d8579', grout: '#252822', bw: 128, bh: 128, gap: 1.5, vary: 0.15 }) },
@@ -174,6 +240,41 @@ const FLOORS = {
   kitchen: { rough: 0.22, bump: 2, draw(g, w, h) { for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#a39b84' : '#2b2a29'; g.fillRect((x * w) / 8, (y * h) / 8, w / 8, h / 8); g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 2; g.strokeRect((x * w) / 8, (y * h) / 8, w / 8, h / 8); } } },
   cellar: { rough: 0.65, bump: 3, draw(g, w, h, r) { g.fillStyle = '#4d4a45'; g.fillRect(0, 0, w, h); cracks(g, w, h, r, 8); } },
 };
+
+function peel(g, w, h, r, n, under) {
+  for (let i = 0; i < n; i++) { let x = r() * w, y = r() * h; g.fillStyle = under; g.beginPath(); for (let k = 0; k < 9; k++) g.lineTo(x + Math.cos(k * 0.7) * (8 + r() * 26), y + Math.sin(k * 0.7) * (6 + r() * 20)); g.fill(); g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 2; g.closePath(); g.stroke(); }
+}
+function rock(g, w, h, r, colour) {
+  g.fillStyle = shade(colour, 0.6); g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 150; i++) {
+    const x = r() * w, y = r() * h, s = 18 + r() * 46;
+    for (const dx of [0, w, -w]) { g.fillStyle = shade(colour, 0.65 + ((i * 7) % 11) / 16); g.beginPath(); for (let k = 0; k < 7; k++) g.lineTo(x + dx + Math.cos(k * 0.9 + i) * s * (0.7 + ((k * i) % 5) / 12), y + Math.sin(k * 0.9 + i) * s * 0.6); g.fill(); g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 2; g.closePath(); g.stroke(); }
+  }
+}
+function canvasStripes(g, w, h, r, a, b) {
+  for (let x = 0; x < w; x += 64) { const q = g.createLinearGradient(x, 0, x + 64, 0), c = (x / 64) % 2 ? a : b; q.addColorStop(0, shade(c, 0.6)); q.addColorStop(0.5, c); q.addColorStop(1, shade(c, 0.62)); g.fillStyle = q; g.fillRect(x, 0, 64, h); }
+  for (let i = 0; i < 700; i++) { g.fillStyle = 'rgba(0,0,0,.05)'; g.fillRect(0, r() * h, w, 1); }
+  for (let i = 0; i < 3; i++) { const x = r() * w, y = h * 0.3 + r() * h * 0.5; g.fillStyle = '#060404'; g.beginPath(); g.ellipse(x, y, 3 + r() * 6, 20 + r() * 40, r() - 0.5, 0, 7); g.fill(); }
+}
+function leaves(g, w, h, r, light = 0.9, n = 5200) {
+  if (n > 1000) { g.fillStyle = '#0a110a'; g.fillRect(0, 0, w, h); }
+  for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, k = light * (0.45 + (i / n) * 0.8) * (0.7 + r() * 0.5), s = 4 + r() * 6; g.fillStyle = shade(r() < 0.12 ? '#6b6a34' : '#40613a', k); const a = r() * 6.3; g.beginPath(); g.ellipse(x, y, s, s * 0.45, a, 0, 7); g.fill(); }
+}
+function grass(g, w, h, r) {
+  g.fillStyle = '#1b2615'; g.fillRect(0, 0, w, h);
+  blotches(g, w, h, r, 16, '50,38,20', 60, 0.5);
+  for (let i = 0; i < 9000; i++) { g.strokeStyle = shade(r() < 0.2 ? '#6d6a3a' : '#48683a', 0.5 + r() * 0.8); g.lineWidth = 1.3; const x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 9, y - 4 - r() * 9); g.stroke(); }
+}
+function gravel(g, w, h, r) {
+  g.fillStyle = '#4b473d'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 7000; i++) { g.fillStyle = shade('#8a8371', 0.45 + r() * 0.75); g.beginPath(); g.ellipse(r() * w, r() * h, 1.5 + r() * 4, 1.5 + r() * 3, r() * 3, 0, 7); g.fill(); }
+  blotches(g, w, h, r, 9, '30,42,20', 60, 0.5);
+}
+function sawdust(g, w, h, r, colour) {
+  g.fillStyle = colour; g.fillRect(0, 0, w, h);
+  blotches(g, w, h, r, 26, '40,26,12', 70, 0.35);
+  for (let i = 0; i < 9000; i++) { g.fillStyle = shade(colour, 0.55 + r() * 0.95); g.fillRect(r() * w, r() * h, 1 + r() * 4, 1 + r() * 2); }
+}
 
 function surface(kind, name) {
   const spec = (kind === 'wall' ? WALLS : FLOORS)[name];
@@ -199,6 +300,44 @@ function surface(kind, name) {
 }
 export const wallMat = (theme) => surface('wall', theme);
 export const floorMat = (theme) => surface('floor', theme);
+// What the edges, frames and wall ends of a place are made of.
+export const trim = ([colour, kind]) => {
+  if (kind === 'wood') return wood(colour);
+  if (kind === 'hedge') return mat('#ffffff', () => { const c = canvas(256, 256, (g, w, h) => leaves(g, w, h, rng(3), 0.9, 1600)); return { map: tiled(c, true), normalMap: tiled(bumps(c, 5)), roughness: 0.95 }; }, 'hedge-trim');
+  if (kind === 'stripe') return mat('#ffffff', () => { const c = canvas(256, 256, (g, w, h) => { g.fillStyle = '#c2b392'; g.fillRect(0, 0, w, h); g.strokeStyle = colour; g.lineWidth = 34; for (let i = -4; i < 9; i++) { g.beginPath(); g.moveTo(i * 64, h); g.lineTo(i * 64 + 128, 0); g.stroke(); } grit(g, w, h, rng(4), 1500); }); return { map: tiled(c, true), roughness: 0.6 }; }, 'stripe-trim');
+  return mat('#ffffff', () => { const c = canvas(256, 256, (g, w, h) => { if (kind === 'rock') rock(g, w, h, rng(6), colour); else { g.fillStyle = colour; g.fillRect(0, 0, w, h); cracks(g, w, h, rng(6), 3); grit(g, w, h, rng(6), 1500); } }); return { map: tiled(c, true), normalMap: tiled(bumps(c, kind === 'rock' ? 5 : 1.5)), roughness: 0.85 }; }, `${kind}-trim`);
+};
+export const rockRoof = () => mat('#ffffff', () => { const c = canvas(512, 512, (g, w, h) => rock(g, w, h, rng(9), '#443b32')); return { map: tiled(c, true), normalMap: tiled(bumps(c, 6)), roughness: 1, vertexColors: true }; }, 'rock-roof');
+export const tentRoof = () => mat('#ffffff', () => { const c = canvas(512, 512, (g, w, h) => canvasStripes(g, w, h, rng(9), '#5f1a1a', '#8a7d62')); return { map: tiled(c, true), normalMap: tiled(bumps(c, 1.5)), roughness: 0.9, vertexColors: true }; }, 'tent-roof');
+
+export const eyechart = () => picture(192, 256, (g, w, h) => {
+  g.fillStyle = '#bdb79f'; g.fillRect(0, 0, w, h); blotches(g, w, h, rng(2), 9, '80,60,20', 60);
+  g.fillStyle = '#14110d'; g.textAlign = 'center';
+  ['E', 'S H', 'E I S', 'B E H I', 'N D Y O U'].forEach((line, i) => { g.font = `bold ${[78, 54, 38, 27, 20][i]}px serif`; g.fillText(line, w / 2, [72, 124, 164, 196, 222][i]); });
+});
+export const doodles = () => picture(512, 320, (g, w, h) => {
+  const r = rng(31);
+  g.strokeStyle = 'rgba(25,18,14,.85)'; g.lineWidth = 4;
+  for (let i = 0; i < 9; i++) { const x = 40 + r() * 430, y = 40 + r() * 200, s = 14 + r() * 22; g.beginPath(); g.arc(x, y, s, 0, 7); g.moveTo(x, y + s); g.lineTo(x, y + s * 3); g.moveTo(x - s, y + s * 3.8); g.lineTo(x, y + s * 3); g.lineTo(x + s, y + s * 3.8); g.moveTo(x - s * 1.4, y + s * 1.3); g.lineTo(x + s * 1.4, y + s * 1.8); g.stroke(); g.fillStyle = 'rgba(25,18,14,.85)'; for (const k of [-1, 1]) g.fillRect(x + k * s * 0.4 - 2, y - 4, 5, 5); }
+  g.strokeStyle = 'rgba(130,8,6,.9)'; g.beginPath(); g.arc(256, 110, 62, 0, 7); g.moveTo(256, 172); g.lineTo(256, 310); g.moveTo(150, 60); g.lineTo(256, 210); g.lineTo(362, 60); g.stroke();
+  for (let i = 0; i < 40; i++) g.fillRect(20 + i * 12, 296, 2, 16);
+});
+
+// Night sky for places without a roof: moon, stars, torn cloud and bare trees all round.
+export const sky = () => picture(2048, 512, (g, w, h) => {
+  const r = rng(17), q = g.createLinearGradient(0, 0, 0, h);
+  q.addColorStop(0, '#0a1122'); q.addColorStop(0.75, '#1a2740'); q.addColorStop(1, '#2c3a4c');
+  g.fillStyle = q; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(220,230,255,${r() * 0.7})`; g.fillRect(r() * w, r() * h * 0.7, 1.5, 1.5); }
+  const halo = g.createRadialGradient(1300, 150, 20, 1300, 150, 190); halo.addColorStop(0, 'rgba(210,225,255,.6)'); halo.addColorStop(1, 'rgba(210,225,255,0)'); g.fillStyle = halo; g.fillRect(1080, 0, 440, 380);
+  g.fillStyle = '#e8ecf4'; g.beginPath(); g.arc(1300, 150, 34, 0, 7); g.fill(); g.fillStyle = 'rgba(120,130,150,.5)'; for (const [x, y, s] of [[1290, 140, 9], [1312, 160, 7], [1300, 168, 5]]) { g.beginPath(); g.arc(x, y, s, 0, 7); g.fill(); }
+  for (let i = 0; i < 26; i++) blotches(g, w, h * 0.7, r, 1, '14,20,32', 200, 0.7);
+  g.strokeStyle = '#04060a';
+  const branch = (x, y, a, l, t) => { if (t < 0.8) return; const nx = x + Math.cos(a) * l, ny = y + Math.sin(a) * l; g.lineWidth = t; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); for (const s of [-1, 1]) branch(nx, ny, a + s * (0.25 + r() * 0.4), l * (0.66 + r() * 0.16), t * 0.62); };
+  for (let i = 0; i < 30; i++) branch(i * 70 + r() * 40, h, -Math.PI / 2 + (r() - 0.5) * 0.3, 40 + r() * 40, 9 + r() * 6);
+  g.fillStyle = '#04060a'; g.fillRect(0, h - 26, w, 26);
+});
+
 export const ceilingMat = () => mat('#ffffff', () => {
   const r = rng(5), c = canvas(512, 512, (g, w, h) => { g.fillStyle = '#6b6961'; g.fillRect(0, 0, w, h); grit(g, w, h, r, 3500); cracks(g, w, h, r, 9); });
   const n = tiled(bumps(c, 1.4));
