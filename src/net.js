@@ -87,6 +87,7 @@ export class Net {
       name: String(me?.name ?? '').trim().slice(0, 14) || 'Nobody',
       colour: COLOURS.find((c) => !used.has(c)),
       echo: me?.echo === true,
+      hat: Number.isInteger(me?.hat) && me.hat >= 0 && me.hat < 10 ? me.hat : 0,
     });
     this.shareRoster();
   }

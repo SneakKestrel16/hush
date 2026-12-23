@@ -1,10 +1,11 @@
 // Glue: screens, input, your own body, and turning host snapshots into something to be afraid of.
-import { Level, CELL, N, NIGHTS, SYMBOLS, cellOf, centre, dist } from './level.js';
+import { Level, CELL, DIRS, N, NIGHTS, SYMBOLS, cellOf, centre, dist } from './level.js';
 import { PLACES } from './places.js';
 import { Sim, findUse, REVIVE_TIME } from './sim.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
 import { World } from './world.js';
+import { HATS } from './models.js';
 
 const $ = (id) => document.getElementById(id);
 const SPEED = [0, 1.3, 2.6, 4.6];
@@ -31,7 +32,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // --- settings ---
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hush') ?? '{}'); } catch { return {}; } })();
-const set = { name: '', echo: true, calm: false, sens: 1, vol: 1, bright: 1, mouse: 1, quality: 1, ...saved };
+const set = { name: '', echo: true, calm: false, sens: 1, vol: 1, bright: 1, mouse: 1, quality: 1, hat: 0, escapes: 0, hard: 1, ...saved };
 const keep = () => { try { localStorage.setItem('hush', JSON.stringify(set)); } catch { /* private window */ } };
 const sound = new Sound();
 let net, world, sim, level, S;
@@ -53,11 +54,13 @@ function applySettings() {
 bind($('name'), 'name'); bind($('echo'), 'echo', 'checked'); bind($('calm'), 'calm', 'checked');
 bind($('vol'), 'vol'); bind($('bright'), 'bright'); bind($('mouse'), 'mouse'); bind($('quality'), 'quality');
 document.querySelectorAll('.sens').forEach((s) => bind(s, 'sens'));
+HATS.forEach(([name, cost], i) => { const o = new Option(cost > set.escapes ? `${name} (escape ${cost} times, you have ${set.escapes})` : name, i); o.disabled = cost > set.escapes; $('hat').add(o); });
+bind($('hat'), 'hat'); bind($('hard'), 'hard');
 applySettings();
 $('code').value = location.hash.slice(1).toUpperCase().slice(0, 6);
 
 // --- state ---
-let screen = 'menu';
+let screen = 'menu', nights = 0;
 let mic = 0;
 const me = { x: 0, z: 0, yaw: 0, pitch: 0, m: 0, light: true, dance: false, breath: 1, tired: false, bob: 0, y: 1.6, placed: false, walked: 0 };
 const fx = { fear: 0, red: 0, black: 0, dark: 0, shade: null, shadeFor: 0, haunt: 25, giggle: 8, sayUntil: 0, dieAt: 0, notice: 0, remember: 0, bolt: 9, figure: false, high: 0, crank: 0, pageUntil: 0, quake: 0, rides: 0, drip: 5 };
@@ -96,7 +99,7 @@ async function begin(join) {
     return;
   }
   net = new Net({ ready: () => enterLobby(), message: onMessage, roster: onRoster, left: onLeft, lost: leave, voice: (id, s) => sound.addVoice(id, s) }, sound.out.stream);
-  const who = { name: set.name, echo: set.echo };
+  const who = { name: set.name, echo: set.echo, hat: HATS[set.hat]?.[1] <= set.escapes ? set.hat : 0 };
   if (join) net.join(code, who);
   else net.host(who);
 }
@@ -121,7 +124,7 @@ function enterLobby() {
   $('error').textContent = '';
   $('roomcode').textContent = net.code;
   $('link').value = `${location.origin}${location.pathname}#${net.code}`;
-  $('go').hidden = $('again').hidden = $('where').hidden = !net.isHost;
+  $('go').hidden = $('again').hidden = $('where').hidden = $('how').hidden = !net.isHost;
   if ($('place').options.length === 1) for (const [id, p] of Object.entries(PLACES)) $('place').add(new Option(`${p.name}: ${p.line}`, id));
   $('wait').hidden = $('wait2').hidden = net.isHost;
   $('micstate').textContent = sound.hasMic
@@ -156,17 +159,18 @@ function onLeft(id) {
 
 $('go').onclick = $('again').onclick = () => {
   const [seed, roll] = crypto.getRandomValues(new Uint32Array(2)), fresh = Object.keys(PLACES).filter((p) => p !== level?.place); // never the same twice running
-  const msg = { t: 'start', seed, place: $('place').value || fresh[roll % fresh.length], ids: [...net.roster.keys()] };
+  const msg = { t: 'start', seed, place: $('place').value || fresh[roll % fresh.length], night: nights + 1, ids: [...net.roster.keys()] };
   net.broadcast(msg);
   start(msg);
-  sim = new Sim(level, msg.ids, (e) => { net.broadcast({ t: 'e', e }); onEvent(e); });
+  // Every night survived in a row makes the next one a little worse.
+  sim = new Sim(level, msg.ids, (e) => { net.broadcast({ t: 'e', e }); onEvent(e); }, Math.random, set.hard * (1 + Math.min(nights, 6) * 0.025));
 };
 
 function onMessage(from, msg) {
   if (net.isHost) {
     if (msg.t === 'joined' && sim && !sim.over) {
       sim.add(from, 0, false); // too late for a body: watches as a ghost until the next round
-      net.sendTo(from, { t: 'start', seed: level.seed, place: level.place, moved: level.moved, ids: [] });
+      net.sendTo(from, { t: 'start', seed: level.seed, place: level.place, night: nights + 1, moved: level.moved, ids: [] });
     } else if (msg.t === 's') sim?.report(from, msg);
     else if (msg.t === 'act') sim?.act(from, msg);
   } else if (msg.t === 'start') start(msg);
@@ -179,6 +183,8 @@ function start(msg) {
   level = new Level(msg.seed, msg.place);
   if (msg.moved?.length) level.apply(msg.moved);
   console.log('[level] seed', level.seed, level.place, level.night);
+  nights = Math.max(0, (msg.night | 0) - 1);
+  known.clear();
   S = { players: new Map(), dolls: [], mother: null, still: { on: false }, double: { on: false }, moth: { on: false }, thief: { on: false }, items: [], rites: [], salts: [], home: 0, finale: false };
   sim = null;
   world.build(level, [...net.roster.values()]);
@@ -192,7 +198,14 @@ function start(msg) {
   show('game');
   lock();
   const [title, hint] = NIGHTS[level.night];
-  say(`${level.spec.name.toUpperCase()}\n${level.spec.line}\n\n${title}. ${hint}\n\nBring ${level.dolls.length} lost dolls back to this nursery and finish the list.\nShe is blind. She can hear you. You, at your desk.`, 12);
+  say(`NIGHT ${nights + 1}: ${level.spec.name.toUpperCase()}\n${level.spec.line}\n${title}. ${hint}`, 6);
+  clearTimeout(fx.intro);
+  const intro = () => {
+    if (!S || screen !== 'game') return;
+    if (performance.now() / 1000 < fx.sayUntil) { fx.intro = setTimeout(intro, 1500); return; } // never talk over a death
+    say(`Bring ${level.dolls.length} lost dolls back to this nursery and finish the list.\nShe is blind. She can hear you. You, at your desk.`, 7);
+  };
+  fx.intro = setTimeout(intro, 6500);
 }
 
 const near = (cur, next) => {
@@ -243,7 +256,7 @@ function onEvent(e) {
     }
   } else if (e.k === 'revive') {
     sound.gasp(e.x, e.z);
-    if (mine) { Object.assign(me, { x: e.x, z: e.z, pitch: 0 }); fx.black = 1; say('You are back. Something else may be too.'); } else say(`${nameOf(e.id)} is breathing again.`);
+    if (mine && e.by === null) { Object.assign(me, { x: e.x, z: e.z, pitch: 0 }); fx.black = 1; say(e.lives ? 'The nursery took you back. It will do that once more.' : 'The nursery took you back. It will not do that again.', 6); } else if (mine) { Object.assign(me, { x: e.x, z: e.z, pitch: 0 }); fx.black = 1; say('You are back. Something else may be too.'); } else say(`${nameOf(e.id)} is breathing again.`);
   } else if (e.k === 'double') {
     if (far < 6 && alive()) {
       world.scare('double', net.roster.get(e.as)?.colour);
@@ -274,7 +287,12 @@ function onEvent(e) {
   } else if (e.k === 'chicken') {
     world.throwBird(e);
     setTimeout(() => sound.chicken(e.x, e.z), 700);
-  } else if (e.k === 'cry') sound.sob(e.x, e.z);
+  } else if (e.k === 'knock') { sound.knock(e.x, e.z, 3); if (mineNow()?.closet >= 0 && far < 1) say('Do not breathe.', 4); }
+  else if (e.k === 'shove') {
+    sound.squeak(e.x, e.z);
+    if (mine) { me.push = { x: e.fx * 7, z: e.fz * 7 }; say(`${nameOf(e.by)} shoved you.`, 2); }
+  } else if (e.k === 'unmask') { sound.shriek(e.x, e.z); say(`${nameOf(e.id)} shoved ${nameOf(e.as)}.\nThat was not ${nameOf(e.as)}.`, 5); }
+  else if (e.k === 'cry') sound.sob(e.x, e.z);
   else if (e.k === 'honk') { sound.honk(e.x, e.z); if (far < 9) fx.dark = 0.25; }
   else if (e.k === 'thunder') {
     if (level.spec.noise === 'tremor') { fx.quake = 5; sound.tremor(); }
@@ -319,6 +337,10 @@ function finish(e) {
     if (document.pointerLockElement) document.exitPointerLock();
     show('end');
     const n = e.out.length;
+    nights = n ? nights + 1 : 0;
+    if (e.out.includes(net.id)) { set.escapes++; keep(); }
+    const won = HATS.find(([, cost]) => cost === set.escapes && cost > 0);
+    $('streak').textContent = `${n ? `Nights survived in a row: ${nights}.` : 'The count starts again.'}${won && e.out.includes(net.id) ? ` New hat for next time: ${won[0]}.` : ''}`;
     $('verdict').textContent = n ? `${n} of ${e.total} got out: ${e.out.map(nameOf).join(', ')}` : 'Nobody got out.';
     $('twist').textContent = n ? '' : 'Mother has tucked you all in.';
     $('awards').replaceChildren(...e.awards.map((a) => {
@@ -352,6 +374,7 @@ document.addEventListener('pointerlockchange', () => {
   $('pause').hidden = on || screen !== 'game';
   if (!on) held.clear();
 });
+addEventListener('mousedown', (e) => { if (e.button === 0 && screen === 'game' && document.pointerLockElement) act('shove'); });
 document.addEventListener('mousemove', (e) => {
   if (!document.pointerLockElement) return;
   me.yaw -= e.movementX * 0.0022 * set.mouse;
@@ -367,14 +390,18 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') act('use');
   if (e.code === 'KeyQ') act('chicken');
   if (e.code === 'KeyR') act('item');
+  if (e.code === 'Tab') drawMap();
   if (e.code === 'KeyF') { me.light = !me.light; sound.tone('square', 1800, 900, 0.03, 0.05); }
   if (e.code === 'KeyG') me.dance = !me.dance;
   if (e.code === 'KeyV') sound.mute(!sound.muted);
 });
 
+const report = () => ({ t: 's', x: me.x, z: me.z, yaw: me.yaw, pitch: me.pitch, m: me.m, l: me.light && !(mineNow()?.nolight > 0), v: mic, dn: me.dance, e: held.has('KeyE') });
+
+// Where you stand goes first: the host judges reach by the last position it heard of.
 function act(k) {
-  if (net.isHost) sim?.act(net.id, { k });
-  else net.send({ t: 'act', k });
+  if (!me.placed) return;
+  if (net.isHost) { sim?.report(net.id, report()); sim?.act(net.id, { k }); } else { net.send(report()); net.send({ t: 'act', k }); }
 }
 
 const mineNow = () => S?.players.get(net?.id);
@@ -396,6 +423,11 @@ function move(dt) {
   if (me.breath > 0.35) me.tired = false;
   if (mine.closet >= 0) { me.m = 0; me.y += (1.5 - me.y) * 0.2; return; }
   if (fx.dieAt) return;
+  if (me.push) {
+    me.x += me.push.x * dt; me.z += me.push.z * dt;
+    me.push.x *= Math.exp(-7 * dt); me.push.z *= Math.exp(-7 * dt);
+    if (Math.hypot(me.push.x, me.push.z) < 0.3) me.push = null;
+  }
   if (going) {
     const len = Math.hypot(fwd, side), v = (ghost ? 5 : SPEED[me.m] * (pep ? 1.2 : 1) * (mine.carry >= 0 && me.m === 3 ? 0.88 : 1)) * dt;
     fwd /= len; side /= len;
@@ -427,10 +459,9 @@ ticker.onmessage = () => {
   if (!net) return;
   net.tick();
   if (!S || !net) return;
-  const report = { t: 's', x: me.x, z: me.z, yaw: me.yaw, pitch: me.pitch, m: me.m, l: me.light && !(mineNow()?.nolight > 0), v: mic, dn: me.dance, e: held.has('KeyE') };
-  if (!net.isHost) { if (me.placed) net.send(report); return; }
+  if (!net.isHost) { if (me.placed) net.send(report()); return; }
   if (!sim) return;
-  if (me.placed) sim.report(net.id, report);
+  if (me.placed) sim.report(net.id, report());
   sim.tick(dt);
   const snap = sim.snapshot();
   net.broadcast(snap);
@@ -466,13 +497,15 @@ function hallucinate(dt) {
   if ((fx.haunt -= dt) > 0 || level.nursery.has(cellOf(me.x, me.z))) return;
   fx.haunt = 18 + Math.random() * 30;
   const back = (d) => ({ x: me.x + Math.sin(me.yaw) * d, z: me.z + Math.cos(me.yaw) * d });
-  const b = back(2.2), pick = Math.floor(Math.random() * 7);
+  const b = back(2.2), pick = Math.floor(Math.random() * 9), others = [...S.players.values()].filter((p) => p.id !== net.id && p.alive);
   if (pick === 0) for (let i = 0; i < 5; i++) setTimeout(() => { const q = back(3.6 - i * 0.6); sound.step(q.x, q.z, 3); }, i * 330);
   else if (pick === 1) sound.whisper(b.x, b.z);
   else if (pick === 2) fx.dark = 0.7;
   else if (pick === 3) sound.knock(b.x, b.z, 3);
   else if (pick === 4) { const c = centre(Math.floor(Math.random() * N * N)); sound.slam(c.x, c.z); }
   else if (pick === 5) sound.giggle(b.x, b.z);
+  else if (pick === 6) { sound.gasp(back(0.6).x, back(0.6).z); setTimeout(() => S && sound.creak(back(1).x, back(1).z), 900); }
+  else if (pick === 7 && others.length) { const p = others[Math.floor(Math.random() * others.length)]; say(`${nameOf(p.id)} was too loud.`, 3); setTimeout(() => S && say('No. Not yet.', 2), 6000); }
   else {
     // For a moment, she is standing at the end of your light.
     for (const d of [8, 6, 4.5]) {
@@ -564,7 +597,44 @@ function frame(ms) {
   if (screen === 'game') hud(t, mine);
 }
 
+// A child's drawing of the parts that you have seen. It costs nothing but your attention.
+const known = new Set();
+function look() {
+  const c = cellOf(me.x, me.z);
+  known.add(c);
+  for (let d = 0; d < 4; d++) for (let k = c, i = 0; i < 2 && level.open(k, d); i++) known.add(k = level.step(k, ...DIRS[d]));
+}
+function drawMap() {
+  const g = $('map').getContext('2d'), W = 720, m = 48, s = (W - m * 2) / N, X = (x) => m + (x / CELL) * s;
+  const wob = (v, k) => v + Math.sin(k * 12.9) * 1.8;
+  g.fillStyle = '#cbbd94'; g.fillRect(0, 0, W, W);
+  g.fillStyle = '#5a4526'; g.font = '26px "Segoe Print", "Comic Sans MS", cursive'; g.textAlign = 'center'; g.fillText(level.spec.name, W / 2, 34);
+  for (const c of known) {
+    const x = m + (c % N) * s, y = m + Math.floor(c / N) * s;
+    g.fillStyle = level.nursery.has(c) ? '#e3a9a0' : level.room[c] >= 0 ? '#b9a878' : '#c3b488'; g.fillRect(x, y, s + 1, s + 1);
+  }
+  g.strokeStyle = '#3a2414'; g.lineWidth = 5; g.lineCap = 'round';
+  for (const c of known) for (let d = 0; d < 4; d++) {
+    if (level.open(c, d)) continue;
+    const x = m + (c % N) * s, y = m + Math.floor(c / N) * s, [a, b, p, q] = [[s, 0, s, s], [0, s, s, s], [0, 0, 0, s], [0, 0, s, 0]][d];
+    g.beginPath(); g.moveTo(wob(x + a, c), wob(y + b, c + d)); g.lineTo(wob(x + p, c + 3), wob(y + q, c + 5)); g.stroke();
+  }
+  g.font = 'bold 22px "Segoe Print", "Comic Sans MS", cursive';
+  const mark = (q, text, colour) => { if (!known.has(cellOf(q.x, q.z))) return; g.fillStyle = colour; g.fillText(text, X(q.x), X(q.z) + 8); };
+  g.fillStyle = '#8a1a14'; g.fillText('home', X(6), X(4) + 8);
+  for (const c of level.closets) mark(c, 'h', '#4a4a7a');
+  level.rites.forEach((r, i) => r.at.forEach((q, k) => mark(q, { well: 'WELL', power: 'CRANK', candles: 'i', bells: SYMBOLS[k] }[r.kind], S.rites[i]?.done ? '#6f8a4a' : '#a01810')));
+  if (S.finale) { g.fillStyle = '#a01810'; g.fillText('OUT', X(42), X(42) + 8); }
+  g.save(); g.translate(X(me.x), X(me.z)); g.rotate(-me.yaw); g.fillStyle = '#1c4fa0'; g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(-9, 10); g.fill(); g.restore();
+  g.fillStyle = '#5a4526'; g.font = '17px "Segoe Print", "Comic Sans MS", cursive'; g.fillText('h = hide', W / 2, W - 16);
+}
+
 function hud(t, mine) {
+  look();
+  $('hud').classList.toggle('scared', fx.dieAt > 0);
+  const map = held.has('Tab') && mine?.closet < 0;
+  if (map) drawMap();
+  $('map').hidden = !map;
   if (t > fx.sayUntil) $('say').classList.remove('on');
   if (!mine) return;
   const use = findUse(level, S, { ...mine, x: me.x, z: me.z });
@@ -588,9 +658,12 @@ function hud(t, mine) {
   meter($('noise'), Math.max(mic, mine.closet >= 0 || !mine.alive ? 0 : [0, 0, 0.2, 0.55][me.m]));
   $('breath').style.width = `${me.breath * 100}%`;
   $('keys').textContent = mine.alive
-    ? `WASD move   Shift run   C sneak\nF torch   G dance   V mute\nQ ${mine.chicken > 0 ? `chicken in ${Math.ceil(mine.chicken)}` : 'throw chicken'}`
-    : 'WASD drift through walls   V mute';
+    ? `WASD move   Shift run   C sneak\nF torch   G dance   V mute\nTab map   Click shove   Q ${mine.chicken > 0 ? `chicken in ${Math.ceil(mine.chicken)}` : 'throw chicken'}`
+    : 'WASD drift through walls   V mute\nYou can see them through walls. Your friends can just about hear you.';
 }
 
 addEventListener('beforeunload', () => net?.close());
 requestAnimationFrame(frame);
+
+// For automated checks on this computer only; the published page has no such door.
+if (location.hostname === '127.0.0.1') window.hush = { get sim() { return sim; }, get S() { return S; }, get level() { return level; }, get net() { return net; }, me, fx, sound, onEvent, get world() { return world; } };

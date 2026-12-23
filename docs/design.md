@@ -39,6 +39,8 @@ To add a place: an entry in `PLACES`, a floor plan in `LAYOUTS`, and paint and p
 - **Mother** is blind. Voices, steps, crying dolls, chickens and ghosts' honks each carry some
   metres. Near ones start a chase, far ones draw her to the spot. Closets hide you if you keep quiet
   and she was not already on your heels.
+  Left alone for 55 s she comes looking, she uses your friends' voices when close, some chases happen
+  on all fours, and she may knock on the closet you sit in: silence saves you, a word does not.
 - **The Still One** wakes after the first doll. It moves only while no living player looks at it,
   and sometimes it makes every torch go out for 0.45 s.
 - **The Moth** flies to torches. Put yours out until it leaves, or it eats your light for 22 s.
@@ -47,9 +49,18 @@ To add a place: an entry in `PLACES`, a floor plan in `LAYOUTS`, and paint and p
   Its scream brings Mother.
 - **Echoes** are clips of what players said, played from somewhere they are not. Clips stay in
   memory, and only players who left the box ticked are recorded.
+- **Shoving** the Double sends it away. Shoving a friend is only rude.
 - **Private scares** (steps behind you, whispers, a glimpse of Mother) differ for each player.
 
 Only Nibbles enters the nursery until the dolls are in bed and both rites are done. Then the door in the far corner opens and nowhere is.
+
+## Pressure
+
+`Sim` takes one number, `hard`, that scales her speed and hearing: 0.8, 1 or 1.17 from the lobby, plus
+2.5% for each night survived in a row, up to six. A running player does 4.6 m/s and a chase 4 m/s at
+`hard` 1. A player who is alone wakes in the nursery after the first two deaths.
+
+Ghosts see every monster through walls and can barely be heard, so the dead become scouts.
 
 ## Network model
 

@@ -310,6 +310,7 @@ export const trim = ([colour, kind]) => {
 export const rockRoof = () => mat('#ffffff', () => { const c = canvas(512, 512, (g, w, h) => rock(g, w, h, rng(9), '#443b32')); return { map: tiled(c, true), normalMap: tiled(bumps(c, 6)), roughness: 1, vertexColors: true }; }, 'rock-roof');
 export const tentRoof = () => mat('#ffffff', () => { const c = canvas(512, 512, (g, w, h) => canvasStripes(g, w, h, rng(9), '#5f1a1a', '#8a7d62')); return { map: tiled(c, true), normalMap: tiled(bumps(c, 1.5)), roughness: 0.9, vertexColors: true }; }, 'tent-roof');
 
+export const halo = () => picture(128, 128, (g, w) => { const q = g.createRadialGradient(64, 64, 2, 64, 64, 62); q.addColorStop(0, '#ffffff'); q.addColorStop(0.25, 'rgba(255,255,255,.5)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, w, w); });
 export const eyechart = () => picture(192, 256, (g, w, h) => {
   g.fillStyle = '#bdb79f'; g.fillRect(0, 0, w, h); blotches(g, w, h, rng(2), 9, '80,60,20', 60);
   g.fillStyle = '#14110d'; g.textAlign = 'center';

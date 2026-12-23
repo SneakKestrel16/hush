@@ -1,7 +1,7 @@
 // Every body and texture, drawn in code. Models face +Z with their feet at y = 0.
 import * as THREE from '../vendor/three.module.js';
 import { rng } from './level.js';
-import { mat, gloss, metal, skin as flesh, picture, blotches } from './surfaces.js';
+import { mat, gloss, metal, glow, skin as flesh, picture, blotches } from './surfaces.js';
 
 export const mesh = (geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
   const m = new THREE.Mesh(geo, mat);
@@ -64,17 +64,18 @@ export function motherHead() {
 }
 
 export function mother() {
-  const root = new THREE.Group(), r = rng(7);
+  const root = new THREE.Group(), rig = new THREE.Group(), r = rng(7);
+  root.add(rig);
   const skin = flesh('#cfc6b4'), cloth = mat('#453930', { side: THREE.DoubleSide, roughness: 0.95 });
   const profile = [[0.42, 0.02], [0.33, 0.5], [0.22, 1.1], [0.15, 1.5], [0.2, 1.85], [0.09, 2.05]].map(([x, y]) => new THREE.Vector2(x, y));
   const dress = new THREE.LatheGeometry(profile, 18), p = dress.attributes.position;
   for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.6) p.setY(i, p.getY(i) + r() * 0.3); // torn hem
   dress.computeVertexNormals();
   const body = mesh(dress, cloth);
-  root.add(body, mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.35, 8), skin, 0, 2.12, 0.03));
+  rig.add(body, mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.35, 8), skin, 0, 2.12, 0.03));
   const head = motherHead();
   head.position.set(0, 2.38, 0.08);
-  root.add(head);
+  rig.add(head);
   const arms = [-1, 1].map((s) => {
     const arm = limb(0.85, 0.045, 0.032, skin), fore = limb(0.85, 0.032, 0.026, skin);
     arm.position.set(s * 0.2, 1.88, 0);
@@ -86,14 +87,14 @@ export function mother() {
       fore.add(f);
     }
     arm.add(fore);
-    root.add(arm);
+    rig.add(arm);
     return { arm, fore, s };
   });
-  root.userData.pose = (t, st) => {
+  root.userData.pose = (t, st, crawl) => {
     const angry = st === 'hunt' || st === 'wake';
     const quick = angry ? 11 : 2.4;
     body.rotation.z = Math.sin(t * quick * 0.5) * (angry ? 0.09 : 0.03);
-    root.position.y = Math.abs(Math.sin(t * quick * 0.5)) * 0.05;
+    rig.position.y = Math.abs(Math.sin(t * quick * 0.5)) * 0.05;
     // Mostly still, with sudden snaps: smooth necks are not frightening.
     const snap = Math.sin(Math.floor(t * (angry ? 14 : 1.7)) * 91.7);
     head.rotation.set(angry ? -0.25 : 0.25, snap * (st === 'sniff' ? 1.1 : 0.35), snap * 0.5);
@@ -101,6 +102,17 @@ export function mother() {
     for (const { arm, fore, s } of arms) {
       arm.rotation.set(angry ? -1.35 + Math.sin(t * 9 + s) * 0.25 : -0.12 + Math.sin(t * 1.3 + s) * 0.08, 0, s * (angry ? 0.25 : 0.1));
       fore.rotation.x = angry ? -0.35 : -0.25;
+    }
+    rig.rotation.x = 0;
+    rig.position.z = 0;
+    if (!angry || !crawl) return;
+    // Sometimes she comes on all fours.
+    rig.rotation.x = 1.2;
+    rig.position.set(Math.sin(t * 9) * 0.05, 0.28 + Math.abs(Math.sin(t * 13)) * 0.06, -1.1);
+    head.rotation.set(-1.35 + snap * 0.15, snap * 0.3, snap * 0.7);
+    for (const { arm, fore, s } of arms) {
+      arm.rotation.set(-1.75 + Math.sin(t * 13 + s * 1.6) * 0.55, 0, s * 1.05);
+      fore.rotation.set(0.5, 0, -s * 1.2);
     }
   };
   return root;
@@ -183,16 +195,34 @@ export function personHead(colour, evil = false) {
   }
   top.add(lid);
   head.add(jaw, tongue, top);
+  head.userData.lid = lid;
   head.userData.gape = (v) => { top.rotation.x = -Math.min(0.85, v); };
   return head;
 }
 
-export function person(colour, name) {
+// What you may wear. The number is how many escapes it costs.
+export const HATS = [['Plain cap', 0], ['Party hat', 0], ['Traffic cone', 1], ['Chef', 2], ['Top hat', 3], ['Propeller', 5], ['Pumpkin', 7], ['Halo', 9], ['Crown', 12], ['Live chicken', 15]];
+function hat(i) {
+  const g = new THREE.Group(), rod = (a, b, h, m, y) => { const q = mesh(new THREE.CylinderGeometry(a, b, h, 18), m, 0, y, 0); g.add(q); return q; };
+  if (i === 1) { rod(0.004, 0.1, 0.28, gloss('#d8409a'), 0.27); for (let k = 0; k < 3; k++) { const q = mesh(new THREE.TorusGeometry(0.085 - k * 0.03, 0.008, 6, 16), gloss('#f0d53a'), 0, 0.17 + k * 0.085, 0); q.rotation.x = Math.PI / 2; g.add(q); } }
+  if (i === 2) { rod(0.03, 0.12, 0.4, gloss('#e8641c'), 0.34); rod(0.07, 0.092, 0.08, gloss('#e8e4d8'), 0.34); g.add(mesh(new THREE.BoxGeometry(0.34, 0.025, 0.34), gloss('#e8641c'), 0, 0.145, 0)); }
+  if (i === 3) { rod(0.14, 0.13, 0.16, mat('#e8e4d8'), 0.2); for (let k = 0; k < 6; k++) g.add(mesh(ball(0.085, 10, 8), mat('#e8e4d8'), Math.cos(k * 1.05) * 0.09, 0.32, Math.sin(k * 1.05) * 0.09)); }
+  if (i === 4) { rod(0.23, 0.23, 0.015, mat('#121013'), 0.13); rod(0.14, 0.125, 0.26, mat('#121013'), 0.26); rod(0.128, 0.127, 0.045, gloss('#8b1a22'), 0.16); }
+  if (i === 5) { rod(0.006, 0.006, 0.1, metal('#b9b5a8'), 0.21); const p = mesh(new THREE.BoxGeometry(0.42, 0.01, 0.05), gloss('#e8303a'), 0, 0.26, 0); g.add(p); g.userData.spin = p; }
+  if (i === 6) { g.add(mesh(ball(1, 18, 12), gloss('#d8701c'), 0, 0.22, 0, 0.2, 0.15, 0.2)); for (let k = 0; k < 8; k++) g.add(mesh(ball(1, 8, 8), gloss('#c05c12'), Math.cos(k * 0.785) * 0.13, 0.22, Math.sin(k * 0.785) * 0.13, 0.085, 0.152, 0.085)); rod(0.015, 0.025, 0.09, mat('#3f5a2a'), 0.4); }
+  if (i === 7) { const q = mesh(new THREE.TorusGeometry(0.15, 0.016, 8, 26), glow('#ffd860'), 0, 0.34, 0); q.rotation.x = Math.PI / 2; g.add(q); }
+  if (i === 8) { rod(0.15, 0.14, 0.09, mat('#d8a82c', { roughness: 0.2, metalness: 0.8 }), 0.17); for (let k = 0; k < 7; k++) { const x = Math.cos(k * 0.9) * 0.14, z = Math.sin(k * 0.9) * 0.14; g.add(mesh(new THREE.ConeGeometry(0.03, 0.1, 4), mat('#d8a82c', { roughness: 0.2, metalness: 0.8 }), x, 0.25, z), mesh(ball(0.016, 8, 6), gloss('#c01830'), x, 0.31, z)); } }
+  if (i === 9) { const c = chicken(); c.position.y = 0.12; c.scale.setScalar(0.85); g.add(c); }
+  return g;
+}
+
+export function person(colour, name, hatIndex = 0) {
   const root = new THREE.Group(), suit = mat(colour), dark = mat('#26221f'), body = new THREE.Group();
   root.add(body);
   body.add(mesh(new THREE.CapsuleGeometry(0.2, 0.42, 4, 12), suit, 0, 1.08, 0));
   body.add(mesh(new THREE.BoxGeometry(0.3, 0.36, 0.16), dark, 0, 1.15, -0.22));
-  const head = personHead(colour);
+  const head = personHead(colour), worn = hat(hatIndex);
+  head.userData.lid.add(worn);
   head.position.y = 1.64;
   body.add(head);
   const arms = [-1, 1].map((s) => { const a = limb(0.55, 0.06, 0.05, suit); a.position.set(s * 0.26, 1.35, 0); body.add(a); return a; });
@@ -230,6 +260,7 @@ export function person(colour, name) {
     if (s.lying) { body.rotation.set(-Math.PI / 2, 0, 0); body.position.y = 0.2; }
     head.userData.gape(s.lying ? 0.35 : s.v ?? 0);
     tag.visible = !s.untagged;
+    if (worn.userData.spin) worn.userData.spin.rotation.y = t * 14;
   };
   return root;
 }

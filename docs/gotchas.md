@@ -20,5 +20,12 @@
   edges from the `shift` event. Late joiners get every move so far in the `start` message.
 - **Middle-of-room props stand where four cells meet.** Monsters walk between cell centres and ignore
   furniture, so anything on a cell centre gets walked through.
+- **A `DynamicsCompressor` adds make-up gain.** Screams left it 5 dB over full scale (measured
+  2026-12-23), so a fixed trim follows it. Measure at `Sound.output`, after the trim.
+- **Sky, rain and dust have to be hidden during a scare**, or they show behind the face.
+- **Checks on this PC can reach the game through `window.hush`**, which exists only on `127.0.0.1`.
+- **Send your position before an action.** The host judges reach by the last report, so a press right
+  after a step was lost on a slow link. `act()` sends both, in that order.
+- **Automated runs must fake pointer lock.** Even a hidden browser takes the real mouse.
 - **Automatic gain is off on purpose.** With it on, a whisper and a scream look alike. Mics differ,
   so there is a sensitivity slider.

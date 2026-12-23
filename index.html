@@ -38,17 +38,19 @@
   #error { color: #ff8371; min-height: 1.5em; }
   #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 0 5px #000, 0 0 2px #000; }
   #dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ffffff70; }
-  #prompt { position: absolute; left: 0; right: 0; top: 57%; text-align: center; color: #f3e6c6; }
-  #say { position: absolute; left: 8%; right: 8%; top: 22%; text-align: center; font-size: 22px; color: #f0dfbd; opacity: 0; transition: opacity .7s; white-space: pre-line; }
+  #prompt { position: absolute; left: 0; right: 0; top: 68%; text-align: center; color: #f3e6c6; }
+  #say { position: absolute; left: 25%; right: 25%; top: 13%; text-align: center; font-size: 20px; color: #f0dfbd; opacity: 0; transition: opacity .7s; white-space: pre-line; }
   #say.on { opacity: 1; transition: opacity .1s; }
   #count { position: absolute; left: 22px; top: 18px; }
   #tasks { position: absolute; left: 22px; top: 44px; font-size: 14px; color: #b9ad94; white-space: pre-line; }
   #held { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 14px; }
   #page { position: absolute; left: 50%; top: 46%; width: min(420px, 80vw); transform: translate(-50%, -50%) rotate(-1.2deg); padding: 34px 38px; background: #cbbd94; color: #2a1c12; font: 19px/1.55 "Segoe Print", "Bradley Hand", cursive; text-shadow: none; box-shadow: 0 0 60px #000, inset 0 0 60px #6d5427; white-space: pre-line; }
+  #hud.scared > :not(#slats) { visibility: hidden; }
+  #map { position: absolute; left: 50%; bottom: 0; width: min(560px, 72vh); transform: translateX(-50%) rotate(1.1deg); box-shadow: 0 0 60px #000; }
   select { font: inherit; padding: 8px; background: #0c0908; color: #f0e4c8; border: 1px solid #54402f; }
   #meters { position: absolute; left: 22px; bottom: 20px; width: 220px; font-size: 13px; }
   #keys { position: absolute; right: 22px; bottom: 18px; text-align: right; font-size: 13px; color: #a99d86; white-space: pre-line; }
-  #slats { position: absolute; inset: 0; background: repeating-linear-gradient(#000 0 7vh, #0000 7.6vh 10vh, #000 10.6vh 14vh); }
+  #slats { position: absolute; inset: 0; background: repeating-linear-gradient(#060403 0 5vh, #0000 5.7vh 11.3vh, #060403 12vh 12vh); }
 </style>
 </head>
 <body>
@@ -60,6 +62,7 @@
   <div id="count"></div>
   <div id="tasks"></div>
   <div id="held"></div>
+  <canvas id="map" width="720" height="720" hidden></canvas>
   <div id="page" role="status" hidden></div>
   <div id="say" role="status"></div>
   <div id="prompt"></div>
@@ -74,6 +77,7 @@
   <h1>HUSH</h1>
   <p>Up to six friends. Five places full of lost dolls. One mother, who is blind.<br>She listens to your <b>real microphone</b>. If you scream, she comes.</p>
   <label>Your name<input id="name" type="text" maxlength="14" autocomplete="off"></label>
+  <label>Your hat <select id="hat"></select></label>
   <label><input id="echo" type="checkbox" checked> Let the house repeat things I say. Clips stay in the players' open tabs and are never saved.</label>
   <label><input id="calm" type="checkbox"> Fewer flashes and less shaking</label>
   <div class="row"><button id="create">Open a new house</button></div>
@@ -91,6 +95,7 @@
   <div class="bar"><i id="level"></i></div>
   <label>Mic sensitivity: normal talking should reach about a third<input class="sens" type="range" min="0.2" max="5" step="0.1"></label>
   <label id="where">Where <select id="place"><option value="">Surprise us</option></select></label>
+  <label id="how">How bad <select id="hard"><option value="0.8">Gentle: she is slow and a little deaf</option><option value="1">Proper</option><option value="1.17">Cruel: she nearly keeps up with you</option></select></label>
   <div class="row"><button id="go">Go inside</button><span id="wait" class="dim">Waiting for the host to open the door.</span></div>
   <p class="dim">Find the dolls and carry them back to the nursery, one each at a time. Finish the two tasks on your list. Then the front door opens in the far corner, and you run. Every round has a different place, floor plan, tasks, monsters and rules.</p>
 </div></main>
@@ -108,6 +113,7 @@
 <main id="end" class="screen" hidden><div class="card">
   <h2 id="verdict"></h2>
   <p id="twist"></p>
+  <p id="streak" class="dim"></p>
   <ul id="awards"></ul>
   <div class="row"><button id="again">Go back inside</button><span id="wait2" class="dim">Waiting for the host.</span></div>
 </div></main>

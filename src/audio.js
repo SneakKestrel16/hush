@@ -26,7 +26,10 @@ export class Sound {
     this.master = ctx.createGain();
     const limit = ctx.createDynamicsCompressor(); // screams must be loud, not harmful
     limit.threshold.value = -10; limit.ratio.value = 20; limit.attack.value = 0.002; limit.release.value = 0.2;
-    this.master.connect(limit).connect(ctx.destination);
+    const trim = ctx.createGain(); // browsers' compressors add gain of their own, which pushed screams past full scale
+    trim.gain.value = 0.5;
+    this.output = trim;
+    this.master.connect(limit).connect(trim).connect(ctx.destination);
 
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const n = this.noiseBuf.getChannelData(0);
@@ -120,6 +123,7 @@ export class Sound {
     low.connect(g).connect(pan);
     pan.connect(this.master);
     pan.connect(this.reverb);
+    low.gain2 = g;
     low.move = (nx, ny, nz) => {
       const t = ctx.currentTime;
       pan.positionX.setTargetAtTime(nx, t, 0.05);
@@ -174,7 +178,7 @@ export class Sound {
     if (this.drone) return;
     const ctx = this.ctx;
     this.drone = ctx.createGain();
-    this.drone.gain.value = 0.05;
+    this.drone.gain.value = 0.016;
     this.drone.connect(this.master);
     for (const f of [36.7, 38.9, 55.3, 73.1]) {
       const o = ctx.createOscillator(), g = ctx.createGain(), l = ctx.createOscillator(), lg = ctx.createGain();
@@ -208,6 +212,7 @@ export class Sound {
     f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 2.5;
     g.gain.value = 0.35; l.frequency.value = 0.45; lg.gain.value = 0.33;
     this.breathRate = l.frequency;
+    this.breath.gain2.gain.value = 0;
     l.connect(lg).connect(g.gain);
     s.connect(f).connect(g).connect(this.breath);
     s.start(); l.start();
@@ -237,9 +242,10 @@ export class Sound {
   update(now, fear, mother, moth) {
     if (!this.drone) return;
     const t = this.ctx.currentTime;
-    this.drone.gain.setTargetAtTime(0.05 + fear * 0.12, t, 0.5);
+    this.drone.gain.setTargetAtTime(0.016 + fear * 0.06, t, 0.5); // under the footsteps: silence is what makes people listen
     this.dread.gain.setTargetAtTime(mother ? fear ** 2 * 0.35 : 0, t, 0.4);
     this.wings.gain.setTargetAtTime(mother && moth?.on ? 1.6 : 0, t, 0.3);
+    this.breath.gain2.gain.setTargetAtTime(mother ? 1 : 0, t, 0.2);
     if (!mother) return;
     if (moth?.on) this.wingsAt.move(moth.x, 2, moth.z);
     this.breath.move(mother.x, 2.2, mother.z);
@@ -262,8 +268,8 @@ export class Sound {
 
   // --- one-shots ---
   step(x, z, mode, mine = false) {
-    const out = this.at(x, 0.1, z, { ref: 1.2, dry: mode === 3 ? 1 : 0.5 });
-    const v = mine ? 0.35 : 0.9;
+    const out = this.at(x, 0.1, z, { ref: 1.2, dry: mode === 3 ? 2 : 1.2 });
+    const v = mine ? 0.35 : 1.3;
     this.hiss('lowpass', rand(260, 420), 90, 1, 0.13, v, out);
     this.tone('sine', rand(80, 100), 45, 0.1, v * 0.7, out);
     if (Math.random() < 0.08) this.creak(x, z);
@@ -278,25 +284,25 @@ export class Sound {
     this.tone('sine', 95, 28, 0.7, 1.4, out);
     this.hiss('lowpass', 2200, 80, 0.7, 0.5, 1.4, out);
   }
-  closet(x, z) { const o = this.at(x, 1, z); this.tone('sawtooth', 210, 330, 0.35, 0.07, o, 0, 0.05, 0.05); this.hiss('lowpass', 900, 150, 1, 0.12, 0.7, o, 0.35); }
+  closet(x, z) { const o = this.at(x, 1, z, { dry: 2.2 }); this.tone('sawtooth', 210, 330, 0.35, 0.07, o, 0, 0.05, 0.05); this.hiss('lowpass', 900, 150, 1, 0.12, 0.7, o, 0.35); }
   giggle(x, z) {
-    const out = this.at(x, 0.4, z, { ref: 2 });
+    const out = this.at(x, 0.4, z, { ref: 3, dry: 2.6 });
     for (let i = 0, p = rand(560, 700); i < 6; i++) this.tone('triangle', p * (1.25 - i * 0.05), p * (0.95 - i * 0.05), 0.1, 0.3, out, i * 0.14, 0.02);
   }
   sob(x, z) {
-    const out = this.at(x, 1, z, { ref: 4 });
+    const out = this.at(x, 1, z, { ref: 5, dry: 2.4 });
     for (let i = 0; i < 5; i++) {
       this.tone('sawtooth', rand(520, 640), rand(330, 420), 0.42, 0.13, out, i * 0.55, 0.05, 0.05);
       this.tone('triangle', rand(1050, 1250), rand(700, 820), 0.4, 0.18, out, i * 0.55, 0.05, 0.05);
     }
   }
   whisper(x, z) {
-    const out = this.at(x, 1.6, z, { ref: 1.2 });
+    const out = this.at(x, 1.6, z, { ref: 1.6, dry: 3 });
     for (let i = 0; i < 7; i++) this.hiss('bandpass', rand(1500, 4200), rand(1200, 3600), 5, rand(0.08, 0.24), 0.8, out, i * 0.17, 0.03);
   }
   tuck() { LULLABY.slice(0, 6).forEach(([s], i) => { this.tone('sine', hz(s, 1046), hz(s, 1044), 1.2, 0.14, this.reverb, i * 0.28); this.tone('sine', hz(s, 1050), hz(s, 1048), 0.9, 0.08, null, i * 0.28); }); }
   pickup() { this.tone('sine', 880, 1100, 0.4, 0.12, this.reverb); }
-  notice(x, z) { const o = this.at(x, 2.2, z, { ref: 4 }); for (let i = 0; i < 14; i++) this.hiss('bandpass', rand(700, 1100), 500, 9, 0.05, 1.6, o, i * rand(0.05, 0.075)); }
+  notice(x, z) { const o = this.at(x, 2.2, z, { ref: 5, dry: 3.6 }); for (let i = 0; i < 14; i++) this.hiss('bandpass', rand(700, 1100), 500, 9, 0.05, 1.6, o, i * rand(0.05, 0.075)); }
   shriek(x, z) {
     const o = this.at(x, 2.2, z, { ref: 9, roll: 1 });
     for (let i = 0; i < 5; i++) this.tone('sawtooth', rand(500, 800), rand(1500, 2100), 1.3, 0.35, o, 0, 0.06, 0.08);
@@ -304,6 +310,7 @@ export class Sound {
   }
   blink(x, z) { this.hiss('highpass', 5000, 2500, 1, 0.1, 0.25); this.tone('square', 120, 100, 0.12, 0.08); this.scrape(x, z); }
   scrape(x, z) { const o = this.at(x, 0.2, z, { ref: 3 }); this.hiss('bandpass', 500, 900, 6, 0.4, 1.6, o, 0, 0.03); this.tone('sawtooth', 170, 230, 0.35, 0.12, o, 0, 0.03, 0.1); }
+  squeak(x, z) { const o = this.at(x, 1.3, z, { ref: 4 }); this.tone('sine', 700, 1500, 0.09, 0.5, o); this.tone('sine', 1500, 600, 0.14, 0.45, o, 0.09); this.hiss('lowpass', 500, 120, 1, 0.1, 0.9, o); }
   gasp(x, z) { const o = this.at(x, 1, z, { ref: 3 }); this.hiss('bandpass', 700, 2600, 2, 0.9, 1.6, o, 0, 0.5); }
   chicken(x, z) {
     const o = this.at(x, 0.3, z, { ref: 5 });
@@ -324,7 +331,7 @@ export class Sound {
     this.tone('sawtooth', 34, 27, 4.6, 0.7, null, 0, 0.6, 0.2);
     for (let i = 0; i < 9; i++) { const o = this.at(this.me.x + rand(-6, 6), 2.5, this.me.z + rand(-6, 6)); this.hiss('bandpass', rand(500, 1500), 200, 2, rand(0.1, 0.4), 1.3, o, rand(0.3, 4)); }
   }
-  drip() { const o = this.at(this.me.x + rand(-9, 9), 0, this.me.z + rand(-9, 9), { ref: 3 }); this.tone('sine', rand(900, 1500), rand(1700, 2500), 0.07, 0.35, o); }
+  drip() { const o = this.at(this.me.x + rand(-9, 9), 0, this.me.z + rand(-9, 9), { ref: 3, dry: 1.8 }); this.tone('sine', rand(900, 1500), rand(1700, 2500), 0.07, 0.35, o); }
   // Entry of the Gladiators (Fucik, 1897), on an organ that has been out in the rain.
   rideTune(places) {
     const tune = [12, 11, 12, 11, 10, 11, 10, 9, 8, 9, 8, 7, 6, 7, 6, 5, 4, 5, 7, 9, 12, 11, 12, 16];
@@ -359,7 +366,7 @@ export class Sound {
     for (const [s, b] of LULLABY) { if (t > 10) break; this.tone('sine', hz(s, 1046), hz(s, 1044), 1, 0.4, o, t); this.tone('sine', hz(s, 3140), hz(s, 3130), 0.25, 0.09, o, t); t += b * 0.5; }
   }
   piano(x, z) {
-    const o = this.at(x, 1, z, { ref: 5 }), key = (s, at, d = 1.4) => { this.tone('triangle', hz(s), hz(s, 260), d, 0.4, o, at); this.tone('sine', hz(s, 524), hz(s, 520), d * 0.5, 0.14, o, at); };
+    const o = this.at(x, 1, z, { ref: 5, dry: 0.45 }), key = (s, at, d = 1.4) => { this.tone('triangle', hz(s), hz(s, 260), d, 0.4, o, at); this.tone('sine', hz(s, 524), hz(s, 520), d * 0.5, 0.14, o, at); };
     if (Math.random() < 0.4) for (const s of [-13, -12, -11, -7, -6, 0, 1]) key(s, 0, 2.6); // sat on it
     else [0, 0, 7, 7, 9, 9, 6].forEach((s, i) => key(s, i * 0.32)); // Twinkle Twinkle, one wrong note
   }
@@ -373,7 +380,7 @@ export class Sound {
     }
     this.hiss('highpass', 3000, 3000, 1, 12, 0.07, o, 0, 0.1);
   }
-  rite() { [0, 3, 7, 12].forEach((s, i) => this.tone('sine', hz(s, 196), hz(s, 196), 2.4, 0.2, this.reverb, i * 0.16, 0.05)); this.tone('sine', 49, 40, 2.5, 0.8); }
+  rite() { [0, 3, 7, 12].forEach((s, i) => this.tone('sine', hz(s, 196), hz(s, 196), 2.4, 0.13, this.reverb, i * 0.16, 0.05)); this.tone('sine', 49, 40, 2.5, 0.4); }
   siren() { for (let i = 0; i < 4; i++) this.tone('sawtooth', 170, 420, 2.2, 0.16, this.reverb, i * 2.4, 0.8); this.scare(0.5); }
   scare(vol = 1) {
     for (let i = 0; i < 7; i++) this.tone('sawtooth', rand(420, 950), rand(1500, 2900), 1.5, 0.13 * vol, this.crush, 0, 0.004, 0.09);

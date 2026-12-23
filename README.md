@@ -21,7 +21,12 @@ catacombs, a funfair and a hedge garden whose walls move. Mother is blind, but s
 | E | Pick up, tuck in, hide, ring, light; hold to revive a friend or crank the generator |
 | R | Use the item you carry |
 | Q | Throw a squeaky chicken, which lures Mother |
+| Tab | Hold to see the map you have drawn so far |
+| Click | Shove a friend, which also shows whether they are one |
 | F / G / V | Torch / dance / mute mic |
+
+The host picks the place and how bad it is. Each night survived in a row makes the next one slightly
+worse. Escapes unlock hats, kept in your own browser. Alone, you get two second chances.
 
 ## Check
 

@@ -97,6 +97,7 @@ export class World {
     this.camera.add(this.scareLight);
     this.buildHands();
     this.buildDust();
+    this.omens = ['#ff2a18', '#dfe8ff', '#ff9a3a', '#7dff5a'].map((color) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: X.halo(), color, transparent: true, depthTest: false, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); m.visible = false; this.scene.add(m); return m; });
     this.moon = new THREE.DirectionalLight('#a9c0ee', 0);
     this.moon.position.set(6, 9, -4);
     this.scene.add(this.moon);
@@ -420,7 +421,7 @@ export class World {
 
   addPerson(p) {
     if (this.people.has(p.id)) return;
-    const make = () => { const m = M.person(p.colour, p.name); m.visible = false; this.actors.add(m); return m; };
+    const make = () => { const m = M.person(p.colour, p.name, p.hat); m.visible = false; this.actors.add(m); return m; };
     this.people.set(p.id, make());
     this.doubles.set(p.id, make());
   }
@@ -493,7 +494,9 @@ export class World {
   drawActors(v, t) {
     const place = (obj, e) => { obj.position.set(e.x, 0, e.z); obj.rotation.y = e.yaw; };
     place(this.mother, v.mother);
-    this.mother.userData.pose(t, v.mother.st);
+    this.mother.userData.pose(t, v.mother.st, v.mother.crawl);
+    // The dead see through walls. It is the one good thing about it.
+    [v.mother, v.still, v.moth, v.thief].forEach((e, i) => { const m = this.omens[i]; m.visible = !!v.dead && e.on !== false; m.position.set(e.x, 1.7, e.z); const s = 1.1 + Math.sin(t * 5 + i) * 0.15; m.scale.set(s, s, 1); });
     this.still.visible = v.still.on;
     place(this.still, v.still);
     if (v.still.pose !== this.pose) this.still.userData.pose(this.pose = v.still.pose);
@@ -600,7 +603,8 @@ export class World {
     for (const e of bodies) {
       if (e.on === false || e.id === v.me.id || e.closet >= 0) continue;
       const dx = e.x - v.me.x, dz = e.z - v.me.z, far = Math.hypot(dx, dz);
-      if (far < d && (dx * fx + dz * fz) / (far || 1) > 0.85) d = Math.max(0.5, far - 0.3);
+      const reach = e.crawl && e.st === 'hunt' ? 1.4 : 0.3; // on all fours her face comes first
+      if (far < d && (dx * fx + dz * fz) / (far || 1) > 0.85) d = Math.max(0.35, far - reach);
     }
     for (const e of this.level.solids) {
       const dx = e.x - v.me.x, dz = e.z - v.me.z, along = dx * fx + dz * fz, aside = Math.abs(dx * fz - dz * fx);
@@ -608,7 +612,7 @@ export class World {
     }
     d /= Math.max(0.5, Math.cos(v.me.pitch));
     if (v.me.pitch < -0.25) d = Math.min(d, 1.6 / Math.sin(-v.me.pitch));
-    const want = Math.max(0.05, Math.min(1, (d / 5) ** 1.5));
+    const want = Math.max(0.022, Math.min(1, (d / 5) ** 1.5));
     this.eye = (this.eye ?? want) + (want - (this.eye ?? want)) * Math.min(1, v.dt * 7);
     return this.eye;
   }
@@ -622,7 +626,7 @@ export class World {
     this.rain.material.uniforms.cam.value.copy(this.camera.position);
     this.rain.material.uniforms.t.value = t % 1000;
     this.rain.material.uniforms.lit.value = 0.1 + v.flash * 0.6 + this.torch.intensity / 1500;
-    this.ambient.intensity = (v.dead ? 1.3 : dark ? 0.04 : this.spec.ambient[2]) + v.flash * 1.6;
+    this.ambient.intensity = (v.dead ? 3.2 : dark ? 0.04 : this.spec.ambient[2] * (v.hidden ? 3.5 : 1)) + v.flash * 1.6;
     if (!this.scaring) this.torch.intensity = v.torch && !dark ? 230 * this.adapt(v) * (0.94 + Math.sin(t * 31) * 0.02 + (Math.sin(t * 2.1) > 0.995 ? -0.6 : 0)) : 0;
     let i = 0;
     for (const [id, p] of v.people) {
@@ -646,12 +650,13 @@ export class World {
       return { x: l.x, y: this.lampY - 0.15, z: l.z, g: g * 26, colour: l.colour, d: dist(l, v.me) };
     });
     for (const f of this.flames) if (f.on) sources.push({ x: f.x, y: 1.45, z: f.z, g: 7 + Math.sin(t * 19 + f.k) * 1.2, d: dist(f, v.me) });
+    if (v.finale) sources.push({ x: SIZE - 1.4, y: 1.6, z: SIZE - CELL / 2, g: 70, colour: '#fff2d8', d: Math.max(0, dist({ x: SIZE - 1.4, z: SIZE - 2 }, v.me) - 5) });
     sources.sort((a, b) => a.d - b.d);
     this.lamps.forEach((s, k) => {
       const q = sources[k];
       s.intensity = q ? q.g * Math.max(0, 1 - q.d / 17) : 0; // fades with distance, so that swapping lamps never pops
       if (q) s.position.set(q.x, q.y, q.z);
-      s.color.set(v.finale ? '#ff2010' : q?.colour ?? '#ffb061');
+      s.color.set(q?.colour === '#fff2d8' ? q.colour : v.finale ? '#ff2010' : q?.colour ?? '#ffb061');
     });
     // Lightning. Sometimes the nearest window is not empty.
     this.panes.forEach((m) => { m.emissiveIntensity = 0.35 + v.flash * 5; });
@@ -669,6 +674,8 @@ export class World {
   drawScare(dt, calm) {
     const s = this.scaring;
     this.scareLight.intensity = 0;
+    this.dust.visible = !s;
+    if (this.spec?.open) this.sky.visible = this.rain.visible = !s;
     if (!s) return;
     s.t += dt;
     const face = this.scares[s.kind], long = s.kind === 'double' || s.kind === 'moth' ? 0.75 : 1.5, done = s.t > long;

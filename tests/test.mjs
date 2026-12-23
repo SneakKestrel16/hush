@@ -66,6 +66,7 @@ function play(seed, bots, careful) {
       });
       if (use || random() < 0.002) sim.act(p.id, { k: 'use' });
       if (random() < 0.01) sim.act(p.id, { k: 'chicken' });
+      if (random() < 0.01) sim.act(p.id, { k: 'shove' });
       if (p.item !== null && random() < 0.01) sim.act(p.id, { k: 'item' });
     }
     sim.tick(dt);
@@ -100,7 +101,7 @@ if (!isMainThread) {
   for (const k in PLACES) { const q = rows.filter((x) => x.place === k); console.log(k.padEnd(10), `${tally[k]} maps`, `${q.filter((x) => x.won).length} of ${q.length} won`); }
   console.log({ games: GAMES, ended: rows.filter((q) => q.over).length, wins, minutes: +(rows.reduce((n, q) => n + q.time, 0) / GAMES / 60).toFixed(1), seen });
   for (const k of ['kill', 'shriek', 'notice', 'revive', 'chicken', 'closet', 'cry', 'tuck', 'finale', 'out', 'over', 'echo', 'double', 'blink', 'honk',
-    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'shift']) assert.ok(seen[k], `never happened: ${k}`);
+    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'shift', 'shove']) assert.ok(seen[k], `never happened: ${k}`);
   assert.ok(wins > GAMES * 0.15 && wins < GAMES * 0.9, 'winnable, not free');
 
   // The camera blinds what has eyes and is in front of it.
@@ -112,6 +113,31 @@ if (!isMainThread) {
   assert.ok(c.moth.on, 'behind the camera');
   q.yaw = Math.PI; c.act('a', { k: 'item' });
   assert.ok(!c.moth.on && shot.includes('flashed') && q.item === null);
+
+  // A shove tells friends from things that look like friends.
+  {
+    const log = [], g = new Sim(new Level(1, 'house'), ['a', 'b'], (e) => log.push(e)), [a, b] = g.players.values();
+    a.yaw = 0; Object.assign(b, { x: a.x, z: a.z - 1.2 }); g.act('a', { k: 'shove' });
+    assert.ok(log.at(-1).k === 'shove' && log.at(-1).id === 'b' && log.at(-1).fz < -0.9);
+    a.shove = 0; b.x += 9; Object.assign(g.double, { on: true, as: 'b', x: a.x, z: a.z - 1.2 }); g.act('a', { k: 'shove' });
+    assert.ok(log.at(-1).k === 'unmask' && !g.double.on);
+  }
+  // Alone, you get two more chances; then it is over.
+  {
+    const log = [], g = new Sim(new Level(1, 'house'), ['a'], (e) => log.push(e.k)), a = g.players.get('a');
+    g.level.cast.length = 0;
+    for (let life = 0; life < 3; life++) { assert.ok(!g.over && a.alive); g.kill(a, 'mother'); for (let i = 0; i < 120; i++) { g.mother.calm = 9; g.tick(0.05); } }
+    assert.ok(g.over && log.filter((k) => k === 'revive').length === 2);
+  }
+  // She checks a closet nearby, knocks, and leaves if nobody makes a sound; a word gives you away.
+  for (const loud of [false, true]) {
+    const log = [], g = new Sim(new Level(4, 'house'), ['a', 'b'], (e) => log.push(e.k), () => 0.1), a = g.players.get('a'), q = g.level.closets[0];
+    g.level.cast.length = 0;
+    Object.assign(a, { closet: 0, x: q.x, z: q.z });
+    Object.assign(g.mother, { ...centre(q.c), st: 'sniff', timer: 0.1 });
+    for (let i = 0; i < 160 && a.alive; i++) { a.v = loud && log.includes('knock') ? 0.5 : 0; g.tick(0.05); }
+    assert.ok(log.includes('knock') && a.alive === !loud);
+  }
 
 // Garbage from a peer must not reach the rules.
 const s = new Sim(new Level(1), ['a'], () => {});

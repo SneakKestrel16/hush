@@ -49,7 +49,10 @@ export function findUse(level, state, me) {
 const num = (v, lo, hi, old) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : old);
 
 export class Sim {
-  constructor(level, ids, emit, random = Math.random) {
+  // `hard` scales speed and hearing: about 0.8 is gentle, 1 is meant, 1.2 is cruel.
+  constructor(level, ids, emit, random = Math.random, hard = 1) {
+    this.hard = hard;
+    this.alone = 0; // seconds since she last was near anybody
     this.level = level;
     this.emit = emit;
     this.random = random;
@@ -81,9 +84,9 @@ export class Sim {
     this.players.set(id, {
       id, x: 1.5 * CELL + ((i % 3) - 1) * 1.4, z: CELL + (i < 3 ? -0.8 : 0.8), yaw: Math.PI, pitch: 0,
       m: 0, l: true, v: 0, dn: false, e: false, alive, body: false, bx: 0, bz: 0,
-      closet: -1, carry: -1, rev: 0, out: false, doomed: false, chicken: 0, haunt: 0, hold: 0,
+      closet: -1, carry: -1, rev: 0, out: false, doomed: false, chicken: 0, haunt: 0, hold: 0, shove: 0, lives: 2, back: 0,
       item: null, uses: 0, buff: 0, nolight: 0,
-      stats: { loud: 0, talk: 0, run: 0, hid: 0, chickens: 0, deaths: 0, saves: 0, dolls: 0, haunts: 0, rites: 0, caught: 0, pages: 0 },
+      stats: { loud: 0, talk: 0, run: 0, hid: 0, chickens: 0, deaths: 0, saves: 0, dolls: 0, haunts: 0, rites: 0, caught: 0, pages: 0, shoves: 0 },
     });
   }
 
@@ -125,6 +128,7 @@ export class Sim {
     if (!p || p.out || this.over) return;
     if (msg.k === 'chicken') this.chicken(p);
     if (msg.k === 'item') this.useItem(p);
+    if (msg.k === 'shove') this.shove(p);
     if (msg.k !== 'use') return;
     const use = findUse(this.level, this, p);
     if (!use) return;
@@ -247,6 +251,24 @@ export class Sim {
     this.lure = { ...to, timer: 0.8 };
   }
 
+  // Push whoever stands in front of you. Friends stumble. Things that only look like friends do not like it.
+  shove(p) {
+    if (!p.alive || p.closet >= 0 || p.shove > 0) return;
+    p.shove = 1.2;
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const ahead = (e) => { const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz); return d < 2 && (dx * fx + dz * fz) / (d || 1) > 0.6; };
+    if (this.double.on && ahead(this.double)) {
+      Object.assign(this.double, { on: false, timer: 70, lunge: 0 });
+      this.emit({ k: 'unmask', id: p.id, as: this.double.as, x: this.double.x, z: this.double.z });
+      return;
+    }
+    const q = this.living().find((o) => o.id !== p.id && o.closet < 0 && ahead(o));
+    if (!q) return;
+    p.stats.shoves++;
+    this.emit({ k: 'shove', id: q.id, by: p.id, fx, fz, x: q.x, z: q.z });
+    this.noise(q.x, q.z, 5, q.id);
+  }
+
   drop(p) {
     if (p.carry < 0) return;
     Object.assign(this.dolls[p.carry], { st: 0, by: null, x: p.x, z: p.z });
@@ -264,6 +286,8 @@ export class Sim {
     }
     Object.assign(p, { alive: false, body: true, bx: p.x, bz: p.z, closet: -1, doomed: false, rev: 0, v: 0 });
     p.stats.deaths++;
+    // Nobody is left to help somebody who plays alone, so the nursery takes them back. Twice.
+    if (this.players.size === 1 && p.lives > 0) { p.lives--; p.back = 5; }
     this.emit({ k: 'kill', id: p.id, by, x: p.x, z: p.z });
   }
 
@@ -273,7 +297,7 @@ export class Sim {
     if (m.calm > 0 || m.st === 'wake' || m.st === 'charm' || this.deaf > 0) return;
     if (!this.finale && this.level.nursery.has(cellOf(x, z))) return;
     const d = Math.hypot(m.x - x, m.z - z);
-    if (d > range * (this.finale ? 1.6 : 1) * (this.level.night === 'sleeper' ? 1.35 : 1)) return;
+    if (d > range * (this.finale ? 1.6 : 1) * (this.level.night === 'sleeper' ? 1.35 : 1) * this.hard) return;
     if (m.st === 'hunt') {
       if (lure && d < 9) Object.assign(m, { st: 'seek', goal: cellOf(x, z), px: x, pz: z, target: null });
       else if (id === m.target) Object.assign(m, { px: x, pz: z, timer: 5 });
@@ -281,7 +305,7 @@ export class Sim {
     }
     Object.assign(m, { goal: cellOf(x, z), px: x, pz: z });
     if (id && d < 7) {
-      Object.assign(m, { st: 'wake', target: id, timer: 1.1 });
+      Object.assign(m, { st: 'wake', target: id, timer: 1.1, crawl: this.random() < 0.4 });
       this.emit({ k: 'shriek', x: m.x, z: m.z, id });
     } else {
       if (m.st !== 'seek') this.emit({ k: 'notice', x: m.x, z: m.z });
@@ -343,7 +367,7 @@ export class Sim {
     this.tickStill(dt);
     this.tickDouble(dt);
     this.tickEcho(dt);
-    if (!this.living().length) this.finish();
+    if (!this.living().length && ![...this.players.values()].some((p) => p.back > 0)) this.finish();
   }
 
   tickPlayer(p, dt) {
@@ -352,6 +376,11 @@ export class Sim {
     p.hold = Math.max(0, p.hold - dt);
     p.buff = Math.max(0, p.buff - dt);
     p.nolight = Math.max(0, p.nolight - dt);
+    p.shove = Math.max(0, p.shove - dt);
+    if (!p.alive && p.back > 0 && (p.back -= dt) <= 0) {
+      Object.assign(p, { alive: true, body: false, x: 1.5 * CELL, z: CELL, v: 0, m: 0, hold: 0.6 });
+      this.emit({ k: 'revive', id: p.id, by: null, x: p.x, z: p.z, lives: p.lives });
+    }
     if (!p.alive || p.out) return;
     const s = p.stats;
     if (p.v > VOICE_FLOOR) {
@@ -421,14 +450,34 @@ export class Sim {
       if (!lost && target.closet < 0 && target.m > 1 && dist(m, target) < 3 && this.level.sees(m, target)) {
         Object.assign(m, { px: target.x, pz: target.z, timer: 5 });
       }
-      const ok = !lost && this.walk(m, m.px, m.pz, 4 + rage, dt);
+      const ok = !lost && this.walk(m, m.px, m.pz, Math.min(4 * this.hard + rage, 5), dt);
       if (!ok || m.timer <= 0 || Math.hypot(m.px - m.x, m.pz - m.z) < 0.3) Object.assign(m, { st: 'sniff', timer: 4 });
     } else if (m.st === 'seek') {
-      const ok = this.walk(m, m.px, m.pz, 2.7 + rage, dt);
+      const ok = this.walk(m, m.px, m.pz, 2.7 * this.hard + rage, dt);
       if (!ok || Math.hypot(m.px - m.x, m.pz - m.z) < 0.4) Object.assign(m, { st: 'sniff', timer: 4 });
     } else if (m.st === 'sniff') {
-      if (m.timer <= 0) Object.assign(m, { st: 'roam', goal: -1 });
+      if (m.timer <= 0) {
+        // She may have a feeling about a closet nearby. Whoever sits in it had better keep still.
+        const hid = this.living().find((p) => p.closet >= 0 && dist(p, m) < 7);
+        if (hid && !m.checked && this.random() < 0.6) Object.assign(m, { st: 'check', px: hid.x, pz: hid.z, checked: true, knocked: false, timer: 12 });
+        else Object.assign(m, { st: 'roam', goal: -1, checked: false });
+      }
+    } else if (m.st === 'check') {
+      if (!m.knocked) {
+        const ok = this.walk(m, m.px, m.pz, 1.7, dt);
+        if (Math.hypot(m.px - m.x, m.pz - m.z) < 1.2) { m.knocked = true; m.timer = 5; this.emit({ k: 'knock', x: m.px, z: m.pz }); } else if (!ok || m.timer <= 0) Object.assign(m, { st: 'roam', goal: -1 });
+      } else if (m.timer <= 0) Object.assign(m, { st: 'roam', goal: this.farFrom(m) });
     } else {
+      // Left alone too long, she comes looking. Close by, she tries somebody else's voice.
+      const close = this.prey().reduce((d, p) => Math.min(d, dist(p, m)), 99);
+      this.alone = close < 12 ? 0 : this.alone + dt;
+      if (this.alone > 55 && this.prey().length) { this.alone = 0; const p = this.prey()[0]; m.goal = cellOf(p.x, p.z); }
+      m.lure = (m.lure ?? 20) - dt;
+      if (close < 13 && close > 4 && m.lure <= 0) {
+        m.lure = 25 + this.random() * 20;
+        const ids = [...this.players.keys()];
+        this.emit({ k: 'echo', x: m.x, z: m.z, as: ids[Math.floor(this.random() * ids.length)] });
+      }
       if (m.goal < 0 || cellOf(m.x, m.z) === m.goal) m.goal = this.roamGoal();
       const g = centre(m.goal);
       if (!this.walk(m, g.x, g.z, 1.5 + rage * 1.5, dt)) m.goal = this.roamGoal();
@@ -573,7 +622,7 @@ export class Sim {
     const prey = this.prey().filter((p) => p.closet < 0).sort((a, b) => dist(a, s) - dist(b, s))[0];
     if (!prey) return;
     s.pose = Math.floor(this.time * 3) % 7;
-    this.walk(s, prey.x, prey.z, this.blind > 0 ? 4 : 3.1, dt);
+    this.walk(s, prey.x, prey.z, (this.blind > 0 ? 4 : 3.1) * this.hard, dt);
     if (dist(s, prey) < 0.9 && !this.salted(prey) && this.level.sees(s, prey)) {
       this.kill(prey, 'still');
       Object.assign(s, { on: false, timer: 30 });
@@ -645,14 +694,15 @@ export class Sim {
     best('talk', 10, 'Could not shut up', secs);
     best('hid', 10, 'Lives in the closet now', secs);
     best('run', 10, 'Professional coward', (v) => `${secs(v)} of running away`);
-    best('chickens', 0, 'Poultry artillery', (v) => `${v} chickens thrown`);
-    best('deaths', 0, "Mother's favourite", (v) => `died ${v} times`);
-    best('saves', 0, 'Too good for this place', (v) => `${v} friends dragged back`);
-    best('dolls', 0, 'Parent of the year', (v) => `${v} dolls tucked in`);
-    best('rites', 0, 'Did the actual work', (v) => `${v} rites completed`);
-    best('caught', 0, 'Goblin wrangler', (v) => `caught Nibbles ${v} times`);
-    best('pages', 0, 'Can read', (v) => `${v} pages found`);
-    best('haunts', 0, 'Worst ghost', (v) => `${v} honks from beyond`);
+    best('chickens', 0, 'Poultry artillery', (v) => `${v} ${v === 1 ? 'chicken' : 'chickens'} thrown`);
+    best('deaths', 0, "Mother's favourite", (v) => `died ${v === 1 ? 'once' : `${v} times`}`);
+    best('saves', 0, 'Too good for this place', (v) => `${v} ${v === 1 ? 'friend' : 'friends'} dragged back`);
+    best('dolls', 0, 'Parent of the year', (v) => `${v} ${v === 1 ? 'doll' : 'dolls'} tucked in`);
+    best('rites', 0, 'Did the actual work', (v) => `${v} ${v === 1 ? 'task' : 'tasks'} finished`);
+    best('caught', 0, 'Goblin wrangler', (v) => `caught Nibbles ${v === 1 ? 'once' : `${v} times`}`);
+    best('shoves', 2, 'Terrible friend', (v) => `shoved people ${v} times`);
+    best('pages', 0, 'Can read', (v) => `${v} ${v === 1 ? 'page' : 'pages'} found`);
+    best('haunts', 0, 'Worst ghost', (v) => `${v} ${v === 1 ? 'honk' : 'honks'} from beyond`);
     this.emit({ k: 'over', out: all.filter((p) => p.out).map((p) => p.id), total: all.length, awards });
   }
 
@@ -673,7 +723,7 @@ export class Sim {
       a: this.salts.map((q) => ({ x: r(q.x), z: r(q.z), t: r(q.t) })),
       o: { x: r(this.moth.x), z: r(this.moth.z), yaw: r(this.moth.yaw), on: this.moth.on },
       f: { x: r(this.thief.x), z: r(this.thief.z), yaw: r(this.thief.yaw), on: this.thief.on },
-      m: { x: r(m.x), z: r(m.z), yaw: r(m.yaw), st: m.st, target: m.target },
+      m: { x: r(m.x), z: r(m.z), yaw: r(m.yaw), st: m.st, target: m.target, crawl: !!m.crawl },
       s: { x: r(s.x), z: r(s.z), yaw: r(s.yaw), on: s.on, pose: s.pose },
       w: { x: r(w.x), z: r(w.z), yaw: r(w.yaw), on: w.on, as: w.as, lunge: w.lunge > 0 },
     };
