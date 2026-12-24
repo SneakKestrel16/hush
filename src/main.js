@@ -5,7 +5,8 @@ import { Sim, findUse, REVIVE_TIME } from './sim.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
 import { World } from './world.js';
-import { HATS } from './models.js';
+import { ready, release } from './bodies.js';
+import { HATS, always, needed, unneeded } from './monsters.js';
 import { RULES } from './residents.js';
 
 const $ = (id) => document.getElementById(id);
@@ -84,6 +85,8 @@ function say(text, secs = 4) {
 const nameOf = (id) => net.roster.get(id)?.name ?? 'Somebody';
 
 // --- joining ---
+const NOBODY = 'Something in the dark did not load. Check your connection and try again.';
+ready(always).catch(() => {}); // fetched while you type your name; begin() waits for it and reports trouble
 async function begin(join) {
   const code = $('code').value.trim().toUpperCase();
   if (join && !/^[A-Z0-9]{6}$/.test(code)) { $('error').textContent = 'A room code has six letters or digits.'; return; }
@@ -99,6 +102,15 @@ async function begin(join) {
     leave('This browser cannot run the game: WebGL or audio is missing.');
     return;
   }
+  try {
+    $('error').textContent = 'Waking everybody up...';
+    await ready(always);
+    $('error').textContent = '';
+  } catch (e) {
+    console.error(e);
+    leave(NOBODY);
+    return;
+  }
   net = new Net({ ready: () => enterLobby(), message: onMessage, roster: onRoster, left: onLeft, lost: leave, voice: (id, s) => sound.addVoice(id, s) }, sound.out.stream);
   const who = { name: set.name, echo: set.echo, hat: HATS[set.hat]?.[1] <= set.escapes ? set.hat : 0 };
   if (join) net.join(code, who);
@@ -112,7 +124,7 @@ function leave(why) {
   net?.close();
   for (const id of [...sound.voices.keys()]) sound.dropVoice(id);
   sound.clips.clear();
-  net = sim = S = null;
+  net = sim = S = waking = null;
   if (document.pointerLockElement) document.exitPointerLock();
   show('menu');
   $('create').disabled = $('enter').disabled = false;
@@ -158,14 +170,31 @@ function onLeft(id) {
   S.players.delete(id);
 }
 
-$('go').onclick = $('again').onclick = () => {
+$('go').onclick = $('again').onclick = async () => {
   const [seed, roll] = crypto.getRandomValues(new Uint32Array(2)), fresh = Object.keys(PLACES).filter((p) => p !== level?.place); // never the same twice running
   const msg = { t: 'start', seed, place: $('place').value || fresh[roll % fresh.length], night: nights + 1, ids: [...net.roster.keys()] };
+  const here = net;
+  net.broadcast({ t: 'soon', place: msg.place }); // so that everybody loads at the same time
+  $('go').disabled = $('again').disabled = true;
+  try { await ready(needed(msg.place)); } catch (e) { console.error(e); if (net === here) leave(NOBODY); return; } finally { $('go').disabled = $('again').disabled = false; }
+  if (net !== here) return;
+  msg.ids = [...net.roster.keys()];
   net.broadcast(msg);
   start(msg);
   // Every night survived in a row makes the next one a little worse.
   sim = new Sim(level, msg.ids, (e) => { net.broadcast({ t: 'e', e }); onEvent(e); }, Math.random, set.hard * (1 + Math.min(nights, 6) * 0.025));
 };
+
+let waking = null; // what the host said while the bodies were still loading
+function wake(msg) {
+  const here = net, late = waking = [];
+  ready(needed(msg.place)).then(() => {
+    if (net !== here || waking !== late) return;
+    waking = null;
+    start(msg);
+    for (const m of late) onMessage(null, m);
+  }, (e) => { console.error(e); if (net === here) leave(NOBODY); });
+}
 
 function onMessage(from, msg) {
   if (net.isHost) {
@@ -174,7 +203,9 @@ function onMessage(from, msg) {
       net.sendTo(from, { t: 'start', seed: level.seed, place: level.place, night: nights + 1, moved: level.moved, ids: [] });
     } else if (msg.t === 's') sim?.report(from, msg);
     else if (msg.t === 'act') sim?.act(from, msg);
-  } else if (msg.t === 'start') start(msg);
+  } else if (msg.t === 'soon') ready(needed(msg.place)).catch(() => {});
+  else if (msg.t === 'start') wake(msg);
+  else if (waking) waking.push(msg);
   else if (msg.t === 'w' && S) onSnapshot(msg);
   else if (msg.t === 'e' && S) onEvent(msg.e);
 }
@@ -188,7 +219,8 @@ function start(msg) {
   known.clear();
   S = { players: new Map(), dolls: [], mother: null, still: { on: false }, double: { on: false }, moth: { on: false }, thief: { on: false }, items: [], rites: [], salts: [], home: 0, finale: false };
   sim = null;
-  world.build(level, [...net.roster.values()]);
+  world.build(level, [...net.roster.values()], net.id);
+  release(unneeded(level.place));
   sound.level = level;
   sound.startAmbience();
   sound.setPlace(level.spec);
@@ -280,7 +312,7 @@ function onEvent(e) {
   else if (e.k === 'dropped') sound.giggle(e.x, e.z);
   else if (e.k === 'double') {
     if (far < 6 && alive()) {
-      world.scare('double', net.roster.get(e.as)?.colour);
+      world.scare('double', net.roster.get(e.as));
       sound.scare(0.8);
       say(`That was not ${nameOf(e.as)}.`);
     } else sound.shriek(e.x, e.z);

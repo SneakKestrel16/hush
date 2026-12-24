@@ -32,6 +32,8 @@ Each place has a resident with one rule: Father (house) takes whoever is alone w
 the Doctor (asylum) sees where his lamp points, the Digger (catacombs) feels footsteps, Mr. Giggles
 (funfair) wants you to dance, and the Gardener (garden) wants the doll you carry (X drops it).
 
+The first visit loads about 17 MB of monsters. On a slow PC, set Picture to the first choice.
+
 ## Check
 
 `node tests/balance.mjs [hard]` plays every place with bots that have to search, in about five seconds.

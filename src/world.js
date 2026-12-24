@@ -1,15 +1,15 @@
 // Draws a round: the house, everyone in it, the lights and the picture on the screen.
 import * as THREE from '../vendor/three.module.js';
 import { N, CELL, T, STUB, DIRS, SYMBOLS, rng, dist, centre } from './level.js';
-import * as M from './models.js';
-import { NEIGHBOURS } from './neighbours.js';
+import { body } from './bodies.js';
+import * as M from './monsters.js';
 import * as P from './props.js';
 import * as X from './surfaces.js';
 
 const SIZE = N * CELL;
-const LINES = [400, 620, 900];
-const STEPS = [300, 380, 480, 620, 760]; // what 'automatic' may pick
-const START = 3; // rows of pixels per quality setting; a little coarse on purpose
+const LINES = [480, 800, 1080]; // rows of pixels per picture setting
+const STEPS = [360, 480, 620, 800, 1080]; // what 'automatic' may pick
+const START = 3;
 const RULES = ['SHE HEARS YOU', 'SHH', 'DO NOT RUN', 'IT ONLY MOVES WHEN YOU BLINK', 'KEEP LOOKING AT IT', 'SHE HAS NO EYES', 'SHE LIKES THE CHICKEN',
   'LIGHTS OUT WHEN YOU HEAR WINGS', 'NOISE MAKES HER DEAF', 'NIBBLES TOOK IT', 'SALT', 'FEED THE WELL'];
 
@@ -94,12 +94,10 @@ export class World {
     this.beams = Array.from({ length: 5 }, () => { const s = this.spot(512); this.scene.add(s, s.target); return s; });
     this.lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight('#ffb061', 0, 10, 2); this.scene.add(l); return l; });
 
-    this.scares = { mother: M.motherHead(), still: M.mannequinHead(), double: M.personHead('#333333', true), moth: M.mothHead() };
-    for (const s of Object.values(this.scares)) { s.visible = false; this.camera.add(s); }
+    this.scares = {}; // whole bodies, held up to your face
     this.scareLight = new THREE.PointLight('#ffe9d8', 0, 3, 2);
     this.scareLight.position.set(0.12, -0.25, 0);
     this.camera.add(this.scareLight);
-    this.buildHands();
     this.buildDust();
     this.omens = ['#ff2a18', '#dfe8ff', '#ff9a3a', '#7dff5a', '#d060ff'].map((color) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: X.halo(), color, transparent: true, depthTest: false, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); m.visible = false; this.scene.add(m); return m; });
     this.moon = new THREE.DirectionalLight('#a9c0ee', 0);
@@ -111,7 +109,7 @@ export class World {
     this.scene.add(this.sky);
     this.buildRain();
 
-    this.target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.target = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 4 });
     this.post = new THREE.ShaderMaterial({
       uniforms: { map: { value: this.target.texture }, t: { value: 0 }, glow: { value: null }, high: { value: 0 }, fear: { value: 0 }, dead: { value: 0 }, bright: { value: 1 }, red: { value: 0 }, black: { value: 0 } },
       vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
@@ -165,23 +163,11 @@ export class World {
   }
 
   // What you hold: a torch on the right, whatever you found on the left.
-  buildHands() {
-    const hands = this.hands = new THREE.Group(), glove = X.inHand('#a08a74');
-    const right = this.right = new THREE.Group(), left = this.left = new THREE.Group();
-    const tilt = Math.PI / 2 - 0.12;
-    const body = M.mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.24, 14), X.inHand('#8a8e96'), 0, 0, 0), head = M.mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.08, 16), X.inHand('#c8ccd4'), 0, 0.012, -0.15);
-    body.rotation.x = head.rotation.x = tilt;
-    right.add(body, head, M.mesh(M.ball(1, 12, 10), glove, 0, -0.012, 0.05, 0.045, 0.042, 0.065));
-    for (let i = 0; i < 4; i++) right.add(M.mesh(M.ball(1, 8, 6), glove, -0.012, 0.022, 0.005 + i * 0.026, 0.034, 0.013, 0.013));
-    const sleeve = M.mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.3, 12), X.inHand('#8c8468'), 0.02, -0.06, 0.24);
-    sleeve.rotation.x = Math.PI / 2 - 0.35;
-    right.add(sleeve);
-    right.position.set(0.3, -0.27, -0.5);
-    left.position.set(-0.32, -0.32, -0.55);
+  buildHands(colour = '#8c8468') {
+    const { root, b } = body('grip', colour), hands = this.hands = root;
+    const right = this.right = b.right, left = this.left = b.left;
     this.heldThings = Object.fromEntries(['camera', 'salt', 'music', 'pills'].map((k) => { const m = P.item(k); m.visible = false; m.rotation.y = Math.PI + 0.4; m.scale.setScalar(0.5); left.add(m); return [k, m]; }));
-    left.add(M.mesh(M.ball(1, 12, 10), glove, 0, -0.03, 0.04, 0.06, 0.04, 0.07));
-    hands.add(right, left);
-    hands.traverse((m) => { m.castShadow = false; });
+    hands.traverse((m) => { m.castShadow = false; if (m.isMesh) m.material = X.inHand(m.material); });
     this.camera.add(hands);
   }
 
@@ -257,14 +243,14 @@ export class World {
   resize() {
     const w = innerWidth, h = Math.max(1, innerHeight);
     this.gl.setSize(w, h, false);
-    const lines = LINES[this.quality] ?? STEPS[this.step], wide = Math.round((lines * w) / h);
+    const lines = Math.min(LINES[this.quality] ?? STEPS[this.step], Math.max(h, 360)), wide = Math.round((lines * w) / h);
     this.target.setSize(wide, lines);
     for (const q of this.halo) q.setSize(Math.ceil(wide / 4), Math.ceil(lines / 4));
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
-  build(level, roster) {
+  build(level, roster, own) {
     this.clear();
     this.level = level;
     const r = rng(level.seed ^ 0x5bd1e995);
@@ -358,13 +344,10 @@ export class World {
     this.mother = M.mother();
     this.shade = M.mother(); // a glimpse that was never there
     this.shade.visible = false;
-    this.still = M.mannequin();
+    this.still = M.still();
     this.pose = 0;
-    const [body, face] = NEIGHBOURS[level.place];
-    this.res = body();
-    if (this.scares.res) this.camera.remove(this.scares.res);
-    this.camera.add(this.scares.res = face());
-    this.scares.res.visible = false;
+    this.still.userData.pose(0);
+    this.res = M.RESIDENTS[level.place]();
     this.moth = M.moth();
     this.thief = M.thief();
     this.items = level.items.map((q) => P.item(q.kind));
@@ -377,6 +360,26 @@ export class World {
     this.doubles = new Map();
     for (const p of roster) this.addPerson(p);
     this.birds = [];
+    for (const kind of ['mother', 'still', 'moth', 'double', 'res']) this.hold(kind);
+    this.buildHands(roster.find((p) => p.id === own)?.colour);
+    this.warm();
+  }
+
+  // Puts a body where a jumpscare can throw it at you.
+  hold(kind, who = {}) {
+    const g = new THREE.Group();
+    g.add(M.SCARES[kind === 'res' ? this.level.place : kind].make(who.colour, who.hat));
+    g.visible = false;
+    if (this.scares[kind]) this.camera.remove(this.scares[kind]);
+    this.camera.add(this.scares[kind] = g);
+  }
+
+  // Sends everything to the graphics card now, so that nothing stutters the moment it steps into the light.
+  warm() {
+    const seen = new Set();
+    this.scene.traverse((m) => { for (const q of [m.material].flat()) if (q) for (const k of ['map', 'normalMap', 'roughnessMap']) if (q[k]?.image && !seen.has(q[k])) { seen.add(q[k]); this.gl.initTexture(q[k]); } });
+    this.gl.setRenderTarget(this.target);
+    this.gl.compile(this.scene, this.camera);
   }
 
   // Walls, floor, roof and door frames. Built again when the hedges move.
@@ -456,13 +459,14 @@ export class World {
 
   clear() {
     this.scaring = null;
-    for (const s of Object.values(this.scares)) s.visible = false;
-    for (const g of [this.house, this.actors]) {
+    const held = [this.hands, ...Object.values(this.scares)];
+    this.scares = {};
+    for (const g of [this.house, this.actors, ...held]) {
       if (!g) continue;
-      this.scene.remove(g);
-      g.traverse((m) => { m.geometry?.dispose(); if (m.material && !m.material.userData.keep) { m.material.map?.dispose(); m.material.dispose(); } });
+      g.removeFromParent();
+      g.traverse((m) => { m.skeleton?.dispose(); if (!m.geometry?.userData.keep) m.geometry?.dispose(); if (m.material && !m.material.userData.keep) { m.material.map?.dispose(); m.material.dispose(); } });
     }
-    this.house = this.actors = this.walls = null;
+    this.house = this.actors = this.walls = this.hands = null;
   }
 
   throwBird(e) {
@@ -475,9 +479,9 @@ export class World {
   ring(i) { const b = this.bells.find((q) => q.i === i); if (b) b.t = 0; }
   playBox(e) { this.tune.position.set(e.x, 0, e.z); this.tuneFor = 11; }
 
-  scare(kind, colour) {
+  scare(kind, who) {
     this.scaring = { kind, t: 0 };
-    if (kind === 'double' && colour) { this.camera.remove(this.scares.double); this.camera.add(this.scares.double = M.personHead(colour, true)); }
+    if (who) this.hold(kind, who);
   }
 
   // v: everything there is to show this frame, already smoothed (see main.js).
@@ -548,7 +552,7 @@ export class World {
     this.hands.visible = v.living && !v.hidden && !this.scaring;
     this.right.position.set(0.3 + Math.sin(v.bob / 2) * 0.012, -0.27 + Math.abs(Math.cos(v.bob / 2)) * 0.014, -0.5);
     this.left.position.set(-0.32 + Math.sin(v.bob / 2) * 0.012, -0.32 - Math.abs(Math.cos(v.bob / 2)) * 0.014, -0.55);
-    this.left.visible = !!v.holding;
+    this.left.scale.setScalar(v.holding ? 1 : 1e-4);
     for (const k in this.heldThings) this.heldThings[k].visible = k === v.holding;
     this.shade.visible = !!v.shade;
     if (v.shade) { place(this.shade, v.shade); this.shade.userData.pose(t, 'hunt'); }
@@ -718,10 +722,17 @@ export class World {
     this.house.visible = this.actors.visible = done;
     if (done) { this.scaring = null; return; }
     const rush = Math.min(1, s.t / 0.16), shake = calm ? 0.004 : 0.022;
-    face.position.set((Math.random() - 0.5) * shake, 0.02 + (Math.random() - 0.5) * shake, -1.7 + rush * 1.22 + s.t * 0.1);
+    face.position.set((Math.random() - 0.5) * shake, 0.02 + (Math.random() - 0.5) * shake, -1.3 + rush * 1.3);
     face.rotation.set((Math.random() - 0.5) * shake * 6, (Math.random() - 0.5) * shake * 6, Math.sin(s.t * 40) * shake * 5);
-    face.userData.gape(0.6 + rush * 1.2);
+    // Whatever the pose does, its face ends up in front of yours.
+    const m = face.children[0], how = M.SCARES[s.kind === 'res' ? this.level.place : s.kind], { head, headAt } = m.userData;
+    how.pose(m, s.t);
+    m.userData.gape(0.6 + rush * 1.2);
+    m.position.set(0, 0, 0);
+    face.updateWorldMatrix(true, true);
+    const at = face.worldToLocal(head.localToWorld(new THREE.Vector3(0, how.y, how.z).sub(headAt)));
+    m.position.set(-at.x, -at.y, -how.near + s.t * 0.05 - at.z);
     this.torch.intensity = 0;
-    this.scareLight.intensity = calm || Math.random() > 0.22 ? 1.5 : 0.08;
+    this.scareLight.intensity = calm || Math.random() > 0.22 ? 1.3 : 0.08;
   }
 }

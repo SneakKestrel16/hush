@@ -4,9 +4,8 @@
   does not freeze everyone.
 - **The number of lights is fixed.** Adding one makes three.js recompile its shaders, which stutters.
   Spare lights sit at zero brightness.
-- **A sphere's front (+Z) is at u = 0.25** of its texture, not the middle.
 - **Mother's face hides itself easily.** Hair, or teeth sunk into the black of the mouth, covered it
-  in the first version. Look at a screenshot after changing `motherHead`.
+  in the first version. Look at a screenshot after changing her.
 - **Chrome plays a remote voice through Web Audio only if an `<audio>` element also holds the
   stream**, hence the muted tag in `addVoice` (from memory, not retested here).
 - **The torch burns out anything close.** `World.adapt` dims it by the distance to what it hits
@@ -33,3 +32,19 @@
   otherwise it would swing back and forth. Gaps over 250 ms are hidden tabs and do not count.
 - **Automatic gain is off on purpose.** With it on, a whisper and a scream look alike. Mics differ,
   so there is a sensitivity slider.
+
+## Models
+
+- **`cut(solid)` removes where the solid's distance is below zero.** Turned round, it silently removes
+  the whole body instead of the part under the floor.
+- **Skin weights need four bones per point**, even in a body with three bones. Without padding the
+  chicken exploded (`share` in `shapes.py`).
+- **Parts in the same spot paint each other.** All hats baked into one patchwork, and shut jaws with
+  teeth grew together. Separate parts plus `APART` fixed both.
+- **A missing number becomes a NaN bone**, and the body vanishes without an error.
+- **A bake ray only looks `REACH` far.** Too short leaves black spots, too long picks up the next finger.
+- **Bodies share geometry between rounds**, marked `userData.keep`; `World.clear` only frees skeletons.
+- **A skinned mesh is culled by its unposed shape.** `bodies.js` gives each a ball big enough for any pose.
+- **Pale faces burn out in the torch**, so every body is drawn at 70% (`DIM`).
+- **Jumpscares pin the face, not the feet.** A lunging pose moves the head half a metre, which once put
+  the camera inside Mother's mouth.

@@ -56,7 +56,7 @@ Only Nibbles enters the nursery until the dolls are in bed and both rites are do
 
 ## Residents
 
-One per place, in `src/residents.js` (rules) and `src/neighbours.js` (bodies). Each has exactly one rule,
+One per place, in `src/residents.js` (rules) and `src/monsters.js` (bodies). Each has exactly one rule,
 told at the start of the night, so that the places play differently and not only look different.
 
 | Place | Who | What happens | What saves you |
@@ -101,8 +101,10 @@ Ghosts see every monster through walls and can barely be heard, so the dead beco
 | `src/net.js` | Rooms, roster, voice calls |
 | `src/audio.js` | All sound, made in code, plus mic level and echoes |
 | `src/surfaces.js` | Painted textures, bumps and wet patches |
-| `src/models.js`, `src/props.js` | Bodies; furniture, rites and items |
+| `src/bodies.js`, `src/monsters.js` | Loads the sculpted bodies in `models/`; how each one moves |
+| `src/props.js` | Furniture, rites and items |
 | `src/world.js` | Builds the house, lights it and draws the picture |
 | `src/main.js` | Screens, input, camera, private scares |
+| `tools/sculpt/` | Makes the bodies, see [Models](models.md) |
 
 `vendor/` holds three.js 0.188.0 and PeerJS 1.5.5 from npm, both under the MIT licence.

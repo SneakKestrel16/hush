@@ -21,10 +21,11 @@ export const metal = (c) => mat(c, { roughness: 0.38, metalness: 0.7 }, 'metal')
 export const gloss = (c) => mat(c, { roughness: 0.18 }, 'gloss');
 export const glow = (c) => mat('#000000', { emissive: c, emissiveIntensity: 2.2 }, `glow${c}`);
 // Things in your own hands sit inside the torch beam; painted light keeps them from burning out.
-export const inHand = (c) => new THREE.MeshMatcapMaterial({ color: c, matcap: picture(128, 128, (g, w, h) => {
+let matcap = null;
+export const inHand = (m) => new THREE.MeshMatcapMaterial({ color: m.emissiveIntensity > 1 ? m.emissive : m.color, map: m.map, normalMap: m.normalMap, vertexColors: m.vertexColors, matcap: matcap ??= picture(128, 128, (g, w, h) => {
   g.fillStyle = '#0a0a0c'; g.fillRect(0, 0, w, h);
   const grad = g.createRadialGradient(46, 34, 2, 64, 64, 66);
-  grad.addColorStop(0, '#6d675c'); grad.addColorStop(0.35, '#35322d'); grad.addColorStop(1, '#070708');
+  grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.4, '#8d8880'); grad.addColorStop(1, '#17171a');
   g.fillStyle = grad; g.fillRect(0, 0, w, h);
 }) });
 export const wood = (c) => mat(c, () => grain(), 'wood');
@@ -359,19 +360,6 @@ function grain() {
   }
   return grainMaps;
 }
-
-export const skin = (color) => mat(color, () => {
-  const r = rng(13), c = canvas(256, 256, (g, w, h) => {
-    g.fillStyle = '#d2cbbc'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(70,45,85,.55)';
-    for (let i = 0; i < 40; i++) { let x = r() * w, y = r() * h; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 8; j++) g.lineTo(x += (r() - 0.5) * 26, y += (r() - 0.3) * 20); g.stroke(); }
-    grit(g, w, h, r, 1400);
-  });
-  const n = tiled(bumps(c, 1.5));
-  blotches(c.getContext('2d'), 256, 256, r, 26, '70,45,70', 40);
-  blotches(c.getContext('2d'), 256, 256, r, 9, '95,20,15', 26);
-  return { map: tiled(c, true), normalMap: n, roughness: 0.42 };
-}, 'skin');
 
 export const writing = (r, text) => picture(512, 256, (g, w, h) => {
   const lines = [];

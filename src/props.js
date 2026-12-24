@@ -1,10 +1,35 @@
 // Furniture, toys, rites and loose things. All stand at y = 0 with their backs to -Z.
 import * as THREE from '../vendor/three.module.js';
-import { mesh, ball, mannequinHead } from './models.js';
 import { rng } from './level.js';
-import { mat, metal, gloss, glow, wood, trim, plate, eyechart, doodles } from './surfaces.js';
+import { mat, metal, gloss, glow, wood, trim, plate, eyechart, doodles, picture, blotches } from './surfaces.js';
+
+const mesh = (geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.scale.set(sx, sy, sz);
+  m.castShadow = true;
+  return m;
+};
+const ball = (r = 1, a = 16, b = 12) => new THREE.SphereGeometry(r, a, b);
 
 const OAK = '#6b4a30', DARK = '#3d291b', IRON = '#5a5852', RUST = '#5e4030', CLOTH = '#8d8672', WHITE = '#b9b7aa', BRASS = '#a8843c';
+
+// The face on the jack-in-the-box.
+function dollHead() {
+  const head = new THREE.Group();
+  const face = picture(256, 256, (g, w, h) => { // front of the sphere is at u = 0.25
+    const r = rng(3);
+    g.fillStyle = '#e4ded0'; g.fillRect(0, 0, w, h);
+    blotches(g, w, h, r, 14, '90,80,60', 30);
+    g.strokeStyle = '#1a1512'; g.lineWidth = 2;
+    for (let i = 0; i < 5; i++) { g.beginPath(); let x = 22 + r() * 80, y = 60; g.moveTo(x, y); for (let j = 0; j < 7; j++) g.lineTo(x += (r() - 0.5) * 24, y += r() * 22); g.stroke(); }
+    for (const s of [-1, 1]) { g.fillStyle = '#090505'; g.beginPath(); g.ellipse(64 + s * 17, 112, 9, 12, 0, 0, 7); g.fill(); g.fillRect(62 + s * 17, 120, 3, 50); }
+    g.strokeStyle = '#6d0f0c'; g.lineWidth = 6; g.beginPath(); g.arc(64, 128, 30, 0.25, Math.PI - 0.25); g.stroke();
+    g.lineWidth = 1.5; for (let i = -6; i <= 6; i++) { const y = 128 + Math.sqrt(900 - (i * 4) ** 2); g.beginPath(); g.moveTo(64 + i * 4, y - 5); g.lineTo(64 + i * 4, y + 5); g.stroke(); }
+  });
+  head.add(mesh(ball(1, 24, 18), mat('#ffffff', { map: face, roughness: 0.25 }), 0, 0, 0, 0.125, 0.165, 0.14));
+  return head;
+}
 
 function kit() {
   const root = new THREE.Group();
@@ -279,7 +304,7 @@ const MAKE = {
   },
   jack({ box, ring, orb, root }) {
     box(0.6, 0.6, 0.6, gloss('#2f5fa0'), 0, 0.3, 0); box(0.62, 0.05, 0.62, gloss('#c79a3a'), 0, 0.62, -0.28, -1.2); for (let i = 0; i < 7; i++) ring(0.13, 0.014, metal(IRON), Math.sin(i) * 0.02, 0.62 + i * 0.065, 0, Math.PI / 2);
-    const h = mannequinHead(); h.position.set(0, 1.22, 0); h.scale.setScalar(1.15); root.add(h); for (const s of [-1, 1]) { orb(gloss('#8f2320'), s * 0.14, 1.42, 0, 0.09, 0.05, 0.06); orb(metal(BRASS), s * 0.24, 1.4, 0, 0.025); } ring(0.13, 0.04, mat('#c9b98e'), 0, 1.08, 0, Math.PI / 2);
+    const h = dollHead(); h.position.set(0, 1.22, 0); h.scale.setScalar(1.15); root.add(h); for (const s of [-1, 1]) { orb(gloss('#8f2320'), s * 0.14, 1.42, 0, 0.09, 0.05, 0.06); orb(metal(BRASS), s * 0.24, 1.4, 0, 0.025); } ring(0.13, 0.04, mat('#c9b98e'), 0, 1.08, 0, Math.PI / 2);
   },
   drum({ rod, ring }, v) { rod(0.32, 0.32, 0.34, gloss(v < 0.5 ? '#8f2320' : '#2f5fa0'), 0, 0.17, 0); rod(0.31, 0.31, 0.02, mat('#c9bfa2'), 0, 0.35, 0); for (const y of [0.02, 0.33]) ring(0.325, 0.018, metal(BRASS), 0, y, 0, Math.PI / 2); if (v > 0.4) { rod(0.2, 0.2, 0.22, gloss('#c79a3a'), 0.05, 0.47, 0); rod(0.19, 0.19, 0.02, mat('#c9bfa2'), 0.05, 0.59, 0); } },
   funmirror({ box, orb }, v) { box(1, 2.3, 0.08, gloss('#a07a2c'), 0, 1.15, -0.4); const q = orb(mat('#7d8c95', { roughness: 0.03, metalness: 0.9 }), 0, 1.15, -0.36, 0.42, 1.05, 0.05 + v * 0.08); q.castShadow = false; for (let i = 0; i < 8; i++) for (const s of [-1, 1]) orb(i % 3 ? glow('#ffb040') : mat('#2a2010'), s * 0.46, 0.2 + i * 0.28, -0.35, 0.025); },
