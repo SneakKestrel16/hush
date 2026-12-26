@@ -233,7 +233,7 @@ function start(msg) {
   sound.startAmbience();
   sound.setPlace(level.spec);
   Object.assign(me, { placed: false, pitch: 0, breath: 1, tired: false, dance: false, light: true });
-  Object.assign(fx, { fear: 0, red: 0, black: 1, dark: 0, shade: null, haunt: 40, dieAt: 0, flick: 0, bolt: 9, high: 0 });
+  Object.assign(fx, { fear: 0, red: 0, black: 1, dark: 0, shade: null, haunt: 80, dieAt: 0, flick: 0, bolt: 9, high: 0 });
   $('page').hidden = true;
   clearTimeout(fx.end1); clearTimeout(fx.end2);
   show('game');
@@ -246,7 +246,7 @@ function start(msg) {
     if (performance.now() / 1000 < fx.sayUntil) { fx.intro = setTimeout(intro, 1500); return; } // never talk over a death
     say(`Bring ${S.need ?? level.dolls.length} lost dolls back to this nursery and finish the list.\nShe is blind. She can hear you. You, at your desk.`, 7);
     const [who, rule, solo] = RULES[level.place];
-    fx.intro = setTimeout(() => S && screen === 'game' && say(`She does not live here alone.\n${who}: ${S.players.size < 2 && solo ? solo : rule}`, 8), 9000);
+    fx.intro = setTimeout(() => S && screen === 'game' && say(`Later, she will not be alone.\n${who}: ${S.players.size < 2 && solo ? solo : rule}`, 8), 9000);
     fx.secret = setTimeout(() => { const d = mineNow()?.dare; if (d && !d.done && screen === 'game') say(`A secret, only for you:\n${dareText(d, nameOf)}\nThe others get theirs. Tell nobody.`, 8); }, 18500);
   };
   fx.intro = setTimeout(intro, 6500);
@@ -338,7 +338,9 @@ function onEvent(e) {
     if (mine) { sound.pickup(); say('She is cold. She might cry.', 3); } else sound.giggle(e.x, e.z);
   } else if (e.k === 'tuck') {
     sound.tuck();
-    const woke = e.n === 1 && level.cast.includes('still') ? 'Something else woke up. Do not look away from it.' : e.n === 2 && level.cast.includes('double') ? 'Count your friends.' : e.n === e.of ? 'All of them. Finish the list.' : '';
+    const fresh = e.n > (S.woke ?? 0), all = e.n === e.of ? 'All of them. Finish the list.' : '';
+    S.woke = Math.max(S.woke ?? 0, e.n);
+    const woke = !fresh ? all : e.n === 1 ? `${RULES[level.place][0]} is awake now.` : e.n === 2 ? [{ still: 'Something else woke up. Do not look away from it.', double: 'Something else woke up. Count your friends.', moth: 'Something else woke up. It likes light.', thief: 'Something else woke up. Watch the beds.' }[level.cast[0]], all].join('\n') : all;
     say(`${['', 'One is', 'Two are', 'Three are', 'Four are'][e.n]} asleep.\n\n${woke}`, 6);
   } else if (e.k === 'finale') {
     sound.siren();

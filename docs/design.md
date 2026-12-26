@@ -18,7 +18,10 @@ last one.
 
 - **The night**: ordinary, storm, blackout, fog, swollen heads, endless chickens or a light-sleeping
   Mother (`NIGHTS` in `src/level.js`).
-- **The cast**: Mother, plus two or three of the Still One, the Double, the Moth and Nibbles.
+- **The cast**: Mother, the resident of the place, and one of the Still One, the Double, the Moth and
+  Nibbles. They come one after another: Mother alone (she does nothing for 25 s), the resident once a
+  doll is in bed or after 3 minutes, the last one after the second doll or 5.5 minutes (`Sim.stirs`).
+  Until 2026-12-26 there were two or three extras from the start; the first playtest found it too much.
 - **Four dolls** (three on the light sleeper's night) and **two of four rites**:
   - scream into the well: a real scream, or hold E to rattle the bucket, which is slower
   - light three candles within 75 s of each other
@@ -41,11 +44,11 @@ To add a place: an entry in `PLACES`, a floor plan in `LAYOUTS`, and paint and p
   and she was not already on your heels.
   Left alone for 55 s she comes looking, she uses your friends' voices when close, some chases happen
   on all fours, and she may knock on the closet you sit in: silence saves you, a word does not.
-- **The Still One** wakes after the first doll. It moves only while no living player looks at it,
+- **The Still One** moves only while no living player looks at it,
   and sometimes it makes every torch go out for 0.45 s.
 - **The Moth** flies to torches. Put yours out until it leaves, or it eats your light for 22 s.
 - **Nibbles** steals a doll out of its bed and runs. Touch him or flash him and he drops it.
-- **The Double** appears after the second doll: a friend, with their name, waving. It does not kill.
+- **The Double** is a friend, with their name, waving. It does not kill.
   Its scream brings Mother.
 - **Echoes** are clips of what players said, played from somewhere they are not. Clips stay in
   memory, and only players who left the box ticked are recorded.

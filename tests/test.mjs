@@ -158,6 +158,13 @@ if (!isMainThread) {
     g.act('a', { k: 'item' }); assert.equal(log.at(-1).k, 'flick');
     g.tickPlayer(a, 0.05); assert.equal(a.wh, 'b'); a.m = 0; g.tickPlayer(a, 0.05); assert.equal(a.wh, null);
   }
+  // The house fills up slowly: Mother, then the resident, then one more.
+  for (const place in PLACES) {
+    const g = new Sim(new Level(3, place), ['a', 'b', 'c'], () => {}), run = (s) => { for (let t = 0; t < s; t += 0.05) { g.mother.calm = 9; for (const p of g.players.values()) Object.assign(p, centre(60), { m: 0, l: true, closet: -1 }); g.tick(0.05); if (g.over) return; } }, out = () => [g.res.on || g.res.st === 'toll', [g.still, g.double, g.moth, g.thief].some((e) => e.on)];
+    assert.equal(g.level.cast.length, 1); assert.ok(new Sim(new Level(3, place), ['a'], () => {}).mother.calm > 20);
+    let early = false; for (let i = 0; i < 100; i++) { run(1); early ||= out().some(Boolean); } assert.ok(!early, `${place}: only Mother at first`);
+    g.dolls[0].st = 2; let one = false, two = false; for (let i = 0; i < 60; i++) { run(1); if (place === 'funfair') g.thunder = 0; one ||= out()[0]; two ||= out()[1]; } assert.ok(one && !two, `${place}: then ${g.res.st}`);
+  }
   // Alone, you get two more chances; then it is over.
   {
     const log = [], g = new Sim(new Level(1, 'house'), ['a'], (e) => log.push(e.k)), a = g.players.get('a');
@@ -170,7 +177,7 @@ if (!isMainThread) {
     const log = [], g = new Sim(new Level(4, 'house'), ['a', 'b'], (e) => log.push(e.k), () => 0.1), a = g.players.get('a'), q = g.level.closets[0];
     g.level.cast.length = 0;
     Object.assign(a, { closet: 0, x: q.x, z: q.z });
-    Object.assign(g.mother, { ...centre(q.c), st: 'sniff', timer: 0.1 });
+    Object.assign(g.mother, { ...centre(q.c), st: 'sniff', timer: 0.1, calm: 0 });
     for (let i = 0; i < 160 && a.alive; i++) { a.v = loud && log.includes('knock') ? 0.5 : 0; g.tick(0.05); }
     assert.ok(log.includes('knock') && a.alive === !loud);
   }
@@ -179,7 +186,7 @@ if (!isMainThread) {
   {
     const start = (place) => {
       const log = [], g = new Sim(new Level(4, place), ['a', 'b'], (e) => log.push(e), rng(9)), [a, b] = g.players.values();
-      g.level.cast.length = 0;
+      g.level.cast.length = 0; g.time = 1e4; // late enough for everybody to be awake
       const run = (secs, each = () => {}) => { for (let i = 0; i < secs * 20; i++) { g.mother.calm = 9; each(); g.tick(0.05); } };
       const cells = Array.from({ length: 121 }, (_, c) => c).filter((c) => !g.level.nursery.has(c) && c !== g.level.exit);
       return { g, a, b, log, run, cells, has: (k) => log.some((e) => e.k === k) };

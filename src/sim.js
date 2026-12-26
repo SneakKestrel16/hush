@@ -76,11 +76,12 @@ export class Sim {
     for (const [id, dare] of deal(ids, random)) this.players.get(id).dare = dare;
 
     const far = this.farFrom(centre(0));
-    this.mother = { ...centre(far), yaw: 0, st: 'roam', goal: far, target: null, timer: 0, calm: 0 };
-    this.still = { ...centre(this.farFrom(this.mother)), yaw: 0, on: false, pose: 0, timer: 150, seen: false, blink: 6 };
-    this.double = { x: 0, z: 0, yaw: 0, on: false, as: null, timer: 60, lunge: 0 };
-    this.moth = { x: 0, z: 0, yaw: 0, on: false, timer: 40, dark: 0 };
-    this.thief = { x: 0, z: 0, yaw: 0, on: false, timer: 55, doll: -1, goal: 0 };
+    this.mother = { ...centre(far), yaw: 0, st: 'roam', goal: far, target: null, timer: 0, calm: 25 }; // she lets you find your feet
+    this.still = { ...centre(this.farFrom(this.mother)), yaw: 0, on: false, pose: 0, timer: 6, seen: false, blink: 6 };
+    this.double = { x: 0, z: 0, yaw: 0, on: false, as: null, timer: 10, lunge: 0 };
+    this.moth = { x: 0, z: 0, yaw: 0, on: false, timer: 8, dark: 0 };
+    this.thief = { x: 0, z: 0, yaw: 0, on: false, timer: 20, doll: -1, goal: 0 };
+    this.woke = 0; // the most dolls that were ever in bed
     this.res = resident(this);
     this.echo = 45;
     this.cry = 12;
@@ -117,6 +118,9 @@ export class Sim {
     p.v = num(s.v, 0, 1, 0);
     p.l = !!s.l && p.nolight <= 0; p.dn = !!s.dn; p.e = !!s.e;
   }
+
+  // The house fills up as you succeed: first Mother, then its resident, then one more. Waiting does not keep them asleep.
+  stirs(dolls, secs) { this.woke = Math.max(this.woke, this.home); return this.woke >= dolls || this.time > secs; }
 
   living() { return [...this.players.values()].filter((p) => p.alive && !p.out); }
   // Living players that monsters may go after.
@@ -415,12 +419,11 @@ export class Sim {
       if (this.level.rites[i].kind === 'candles' && !q.done) q.st = q.st.map((v) => Math.max(0, v - dt));
     });
     tickResident(this, dt);
-    this.tickMoth(dt);
-    this.tickThief(dt);
+    const third = this.stirs(2, 330);
+    if (third) { this.tickMoth(dt); this.tickThief(dt); }
     this.tickDolls(dt);
     this.tickMother(dt);
-    this.tickStill(dt);
-    this.tickDouble(dt);
+    if (third) { this.tickStill(dt); this.tickDouble(dt); }
     this.tickEcho(dt);
     if (!this.living().length && ![...this.players.values()].some((p) => p.back > 0)) this.finish();
   }
@@ -659,10 +662,7 @@ export class Sim {
     s.timer -= dt;
     s.seen = this.watched(s);
     if (!s.on) {
-      if ((this.home < 1 && this.time < 150) || s.timer > 0) {
-        if (this.home >= 1 && s.timer > 25) s.timer = 25;
-        return;
-      }
+      if (s.timer > 0) return;
       const prey = this.prey();
       if (!prey.length) return;
       // It is simply there, a few rooms away.
@@ -698,7 +698,7 @@ export class Sim {
     if (!this.level.cast.includes('double')) return;
     w.timer -= dt;
     if (!w.on) {
-      if (this.home < 2 || w.timer > 0) return;
+      if (w.timer > 0) return;
       const prey = this.prey().filter((p) => p.closet < 0);
       const p = prey[Math.floor(this.random() * prey.length)];
       w.timer = 5;

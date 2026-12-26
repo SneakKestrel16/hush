@@ -50,8 +50,8 @@ export class Level {
       return out;
     };
     this.night = pick(Object.keys(NIGHTS));
-    // Mother is always home. The others take turns.
-    this.cast = shuffled(['still', 'double', 'moth', 'thief']).slice(0, r() < 0.5 ? 2 : 3);
+    // Mother is always home. The others take turns: one a night, or nobody knows what to be afraid of.
+    this.cast = shuffled(['still', 'double', 'moth', 'thief']).slice(0, 1);
     this.east = new Uint8Array(N * N); // 1 = open to the cell on the east
     this.south = new Uint8Array(N * N);
     this.moved = []; // for players who join late

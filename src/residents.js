@@ -150,9 +150,11 @@ const TICK = {
   },
 };
 
-export const resident = (sim) => ({ x: -9, z: -9, yaw: 0, on: false, st: 'wait', timer: { house: 75, asylum: 25, catacombs: 45, funfair: 0, garden: 15 }[sim.level.place], target: null });
+export const resident = (sim) => ({ x: -9, z: -9, yaw: 0, on: false, st: 'wait', timer: { house: 20, asylum: 8, catacombs: 12, funfair: 0, garden: 8 }[sim.level.place], target: null });
 
+const awake = (sim) => sim.stirs(1, 180); // not before the first doll is in bed
 export function tickResident(sim, dt) {
+  if (!sim.res.on && !awake(sim)) return;
   sim.res.timer -= dt;
   TICK[sim.level.place](sim, sim.res, dt);
 }
@@ -160,7 +162,7 @@ export function tickResident(sim, dt) {
 // The carousels have just started.
 export function rides(sim) {
   const crowd = outside(sim), p = crowd[Math.floor(sim.random() * crowd.length)], at = p && lurk(sim, p, 1, 3);
-  if (!at || sim.res.on) return;
+  if (!at || sim.res.on || !awake(sim)) return;
   Object.assign(sim.res, at, { on: true, st: 'show', timer: 6.5, target: null });
   sim.emit({ k: 'giggles', x: at.x, z: at.z });
 }
