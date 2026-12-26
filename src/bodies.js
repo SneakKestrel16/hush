@@ -6,7 +6,7 @@ const DIM = new THREE.Color().setScalar(0.7); // pale faces would burn out in a 
 let hair = null, wing = null;
 
 const picture = async (file, srgb) => {
-  const blob = await fetchOk(file).then((r) => r.blob());
+  const blob = await fetchOk(file, 'blob');
   const t = new THREE.Texture(await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
   t.flipY = false; // the bitmap is turned already
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -14,13 +14,15 @@ const picture = async (file, srgb) => {
   t.needsUpdate = true;
   return t;
 };
-async function fetchOk(file, tries = 3) {
+export const progress = { done: 0, total: 0 }; // files, for the loading text
+async function fetchOk(file, kind, tries = 3) {
+  progress.total++;
   for (;;) {
     try {
       const r = await fetch(BASE + file);
-      if (r.ok) return r;
+      if (r.ok) { const v = await r[kind](); progress.done++; return v; }
       throw new Error(`${file}: ${r.status}`);
-    } catch (e) { if (!--tries) throw e; await new Promise((ok) => setTimeout(ok, 600)); }
+    } catch (e) { if (!--tries) { progress.total--; throw e; } await new Promise((ok) => setTimeout(ok, 600)); }
   }
 }
 
@@ -61,7 +63,7 @@ async function load(name) {
   hair ??= picture('hair.webp');
   if (name === 'moth') wing ??= picture('wing.webp', true);
   const [file, map, normalMap, orm, lock, sheet] = await Promise.all([
-    fetchOk(`${name}.bin`).then((r) => r.arrayBuffer()), picture(`${name}_c.webp`, true), picture(`${name}_n.webp`), picture(`${name}_o.webp`), hair, wing,
+    fetchOk(`${name}.bin`, 'arrayBuffer'), picture(`${name}_c.webp`, true), picture(`${name}_n.webp`), picture(`${name}_o.webp`), hair, wing,
   ]);
   const size = new DataView(file).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, size)));
   const atlas = KEEP(alive(new THREE.MeshStandardMaterial({ color: DIM, map, normalMap, roughnessMap: orm, metalnessMap: orm, aoMap: orm, roughness: 1, metalness: 1, vertexColors: head.pieces.some((q) => q.tint !== undefined) }), head.soft ?? 0.8));

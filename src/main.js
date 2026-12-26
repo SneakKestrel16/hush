@@ -5,7 +5,7 @@ import { Sim, findUse, REVIVE_TIME } from './sim.js';
 import { Net } from './net.js';
 import { Sound } from './audio.js';
 import { World } from './world.js';
-import { ready, release } from './bodies.js';
+import { progress, ready, release } from './bodies.js';
 import { HATS, always, needed, unneeded } from './monsters.js';
 import { RULES } from './residents.js';
 
@@ -102,9 +102,11 @@ async function begin(join) {
     leave('This browser cannot run the game: WebGL or audio is missing.');
     return;
   }
+  const tell = () => { $('error').textContent = `Waking everybody up... ${Math.floor((100 * progress.done) / Math.max(1, progress.total))}%`; };
+  const telling = setInterval(tell, 200);
   try {
-    $('error').textContent = 'Waking everybody up...';
-    await ready(always);
+    tell();
+    await ready(always).finally(() => clearInterval(telling));
     $('error').textContent = '';
   } catch (e) {
     console.error(e);
@@ -734,7 +736,8 @@ function hud(t, mine) {
     : 'WASD drift through walls   V mute\nYou can see them through walls. Your friends can just about hear you.';
 }
 
-addEventListener('beforeunload', () => net?.close());
+addEventListener('beforeunload', (e) => { if (net?.isHost && net.roster.size > 1) e.preventDefault(); }); // the browser asks: closing ends it for everybody
+addEventListener('pagehide', () => net?.close());
 requestAnimationFrame(frame);
 
 // For automated checks on this computer only; the published page has no such door.
