@@ -32,6 +32,9 @@
   otherwise it would swing back and forth. Gaps over 250 ms are hidden tabs and do not count.
 - **Say goodbye in `pagehide`, not `beforeunload`.** The host can answer "stay" to the closing question,
   and the room must still be open then.
+- **Browsers keep files from GitHub Pages for 10 minutes** (`cache-control: max-age=600`), so a reload right
+  after a push can still run the old code. Raising the number in `src/main.js?v=2` in `index.html` forces
+  that one file; for the rest, press Ctrl+F5.
 - **Automatic gain is off on purpose.** With it on, a whisper and a scream look alike. Mics differ,
   so there is a sensitivity slider.
 
