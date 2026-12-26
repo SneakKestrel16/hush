@@ -27,7 +27,8 @@ catacombs, a funfair and a hedge garden whose walls move. Mother is blind, but s
 | F / G / V | Torch / dance / mute mic |
 
 The host picks the place and how bad it is. Each night survived in a row makes the next one slightly
-worse. Everybody also gets a secret dare that is only revealed at the end. Escapes unlock hats, kept in your own browser. Alone, you get two second chances.
+worse. Everybody also gets a secret dare that is only revealed at the end. Escapes unlock hats, kept in your own browser
+(opening the page with `#everyhat` at the end of the address unlocks them all). Alone, you get two second chances.
 
 Each place has a resident with one rule: Father (house) takes whoever is alone when the clock stops,
 the Doctor (asylum) sees where his lamp points, the Digger (catacombs) feels footsteps, Mr. Giggles

@@ -37,6 +37,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const saved = (() => { try { return JSON.parse(localStorage.getItem('hush') ?? '{}'); } catch { return {}; } })();
 const set = { name: '', echo: true, calm: false, sens: 1, vol: 1, bright: 1, mouse: 1, picture: -1, hat: 0, escapes: 0, hard: 1, ...saved };
 const keep = () => { try { localStorage.setItem('hush', JSON.stringify(set)); } catch { /* private window */ } };
+if (location.hash === '#everyhat') { // the owner's shortcut: every hat at once
+  set.escapes = Math.max(set.escapes, ...HATS.map(([, cost]) => cost));
+  keep();
+  history.replaceState(null, '', location.pathname);
+}
 const sound = new Sound();
 let net, world, sim, level, S;
 function bind(el, key, prop = 'value') {
