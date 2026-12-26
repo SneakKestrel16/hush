@@ -43,6 +43,7 @@
   #say.on { opacity: 1; transition: opacity .1s; }
   #count { position: absolute; left: 22px; top: 18px; }
   #tasks { position: absolute; left: 22px; top: 44px; font-size: 14px; color: #b9ad94; white-space: pre-line; }
+  #secret { position: absolute; left: 22px; top: 92px; width: min(340px, 24vw); font-size: 14px; color: #d99a8c; }
   #held { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 14px; }
   #page { position: absolute; left: 50%; top: 46%; width: min(420px, 80vw); transform: translate(-50%, -50%) rotate(-1.2deg); padding: 34px 38px; background: #cbbd94; color: #2a1c12; font: 19px/1.55 "Segoe Print", "Bradley Hand", cursive; text-shadow: none; box-shadow: 0 0 60px #000, inset 0 0 60px #6d5427; white-space: pre-line; }
   #hud.scared > :not(#slats) { visibility: hidden; }
@@ -61,6 +62,7 @@
   <div id="dot"></div>
   <div id="count"></div>
   <div id="tasks"></div>
+  <div id="secret"></div>
   <div id="held"></div>
   <canvas id="map" width="720" height="720" hidden></canvas>
   <div id="page" role="status" hidden></div>
@@ -114,8 +116,9 @@
   <h2 id="verdict"></h2>
   <p id="twist"></p>
   <p id="streak" class="dim"></p>
-  <ul id="awards"></ul>
   <div class="row"><button id="again">Go back inside</button><span id="wait2" class="dim">Waiting for the host.</span></div>
+  <div id="secrets" hidden><h3>What you were told to do</h3><ul id="dares"></ul></div>
+  <ul id="awards"></ul>
 </div></main>
 
 <script src="vendor/peerjs.min.js"></script>

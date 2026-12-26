@@ -1,11 +1,13 @@
 // The rules. Runs on the host only; everyone else sees its snapshots.
 import { flashResident, resident, rides, tickResident } from './residents.js';
+import { DARES, deal } from './dares.js';
 import { N, CELL, SYMBOLS, cellOf, centre, dist } from './level.js';
 
 export const REACH = 1.9;
 export const REVIVE_TIME = 4;
 export const CHICKEN_WAIT = 12;
 export const HAUNT_WAIT = 10;
+export const TRICK_WAIT = 8; // a ghost's slammed doors and failing lights
 export const SALT_RADIUS = 1.7;
 const SALT_TIME = 40;
 const MUSIC_TIME = 11;
@@ -71,6 +73,7 @@ export class Sim {
     this.thunder = 20;
     this.deaf = 0;
     ids.forEach((id, i) => this.add(id, i));
+    for (const [id, dare] of deal(ids, random)) this.players.get(id).dare = dare;
 
     const far = this.farFrom(centre(0));
     this.mother = { ...centre(far), yaw: 0, st: 'roam', goal: far, target: null, timer: 0, calm: 0 };
@@ -88,7 +91,7 @@ export class Sim {
     this.players.set(id, {
       id, x: 1.5 * CELL + ((i % 3) - 1) * 1.4, z: CELL + (i < 3 ? -0.8 : 0.8), yaw: Math.PI, pitch: 0,
       m: 0, l: true, v: 0, dn: false, e: false, alive, body: false, bx: 0, bz: 0,
-      closet: -1, carry: -1, rev: 0, out: false, doomed: false, chicken: 0, haunt: 0, hold: 0, shove: 0, lives: 2, back: 0,
+      closet: -1, carry: -1, rev: 0, out: false, doomed: false, chicken: 0, haunt: 0, slam: 0, flick: 0, wh: null, dare: null, hold: 0, shove: 0, lives: 2, back: 0,
       item: null, uses: 0, buff: 0, nolight: 0, grip: 0, dizzy: 0,
       stats: { loud: 0, talk: 0, run: 0, hid: 0, chickens: 0, deaths: 0, saves: 0, dolls: 0, haunts: 0, rites: 0, caught: 0, pages: 0, shoves: 0, sedated: 0, danced: 0 },
     });
@@ -130,10 +133,11 @@ export class Sim {
   act(id, msg) {
     const p = this.players.get(id);
     if (!p || p.out || this.over) return;
+    if (!p.alive && msg.k !== 'use') { this.trick(p, msg.k); return; }
     if (msg.k === 'chicken') this.chicken(p);
     if (msg.k === 'item') this.useItem(p);
     if (msg.k === 'shove') this.shove(p);
-    if (msg.k === 'drop' && p.alive && p.carry >= 0) { this.drop(p); this.emit({ k: 'dropped', id, x: p.x, z: p.z }); }
+    if (msg.k === 'drop' && p.alive && p.carry >= 0) { if (this.living().some((q) => q !== p && dist(p, q) < 3)) this.dared(p, 'drop'); this.drop(p); this.emit({ k: 'dropped', id, x: p.x, z: p.z }); }
     if (msg.k === 'use' && p.grip > 0) { p.grip--; return; }
     if (msg.k !== 'use') return;
     const use = findUse(this.level, this, p);
@@ -183,6 +187,7 @@ export class Sim {
       const q = this.level.toys[use.i];
       this.toyWait = q.kind === 'gramophone' ? 14 : 3;
       if (q.kind === 'gramophone') this.waltz = { x: q.x, z: q.z, t: 12 };
+      this.dared(p, 'noise');
       this.emit({ k: 'toy', kind: q.kind, x: q.x, z: q.z });
       this.noise(q.x, q.z, 13, null, true);
     } else if (use.k === 'take') {
@@ -243,6 +248,40 @@ export class Sim {
 
   salted(e) { return this.salts.some((s) => dist(s, e) < SALT_RADIUS); }
 
+  // Something happened that a dare may have asked for. `who`: the same friend counts once.
+  dared(p, k, who = null) {
+    const d = p.dare;
+    if (d?.k !== k || d.done) return;
+    if (who) { if ((d.seen ??= []).includes(who)) return; d.seen.push(who); }
+    d.v++;
+  }
+
+  // Judged once per tick, so that the news never comes before the deed.
+  tickDare(p, dt) {
+    const d = p.dare;
+    if (!d || d.done) return;
+    if (p.alive && !p.out) d.v += DARES[d.k].tick?.(this, p, dt, d) ?? 0;
+    if (d.v < d.goal) return;
+    Object.assign(d, { v: d.goal, done: true });
+    p.buff = Math.max(p.buff, 10);
+    this.emit({ k: 'dared', id: p.id });
+  }
+
+  // The dead have hobbies: Q slams a door, R makes the lights fail.
+  trick(p, k) {
+    const which = { chicken: 'slam', item: 'flick' }[k];
+    if (!which || p[which] > 0) return;
+    let at = p;
+    if (which === 'slam') {
+      at = this.level.closets.reduce((a, b) => (dist(b, p) < dist(a, p) ? b : a));
+      if (dist(at, p) > 7) return;
+      this.noise(at.x, at.z, 14, null, true);
+    }
+    p[which] = TRICK_WAIT;
+    p.stats.haunts++;
+    this.emit({ k: which, x: at.x, z: at.z });
+  }
+
   chicken(p) {
     if (!p.alive || p.closet >= 0 || p.chicken > 0) return;
     p.chicken = this.level.night === 'chickens' ? 1.5 : CHICKEN_WAIT;
@@ -254,6 +293,11 @@ export class Sim {
       Object.assign(to, n);
     }
     this.level.collide(to, 0.2);
+    const len = dist(p, to) || 1, ux = (to.x - p.x) / len, uz = (to.z - p.z) / len;
+    for (const q of this.living()) {
+      const along = (q.x - p.x) * ux + (q.z - p.z) * uz, aside = Math.abs((q.x - p.x) * uz - (q.z - p.z) * ux);
+      if (q !== p && q.closet < 0 && along > 0 && along < len + 0.6 && aside < 0.8) { this.dared(p, 'chicken'); this.emit({ k: 'bonk', id: q.id, by: p.id, x: q.x, z: q.z }); break; }
+    }
     this.emit({ k: 'chicken', fx: p.x, fz: p.z, x: to.x, z: to.z });
     this.lure = { ...to, timer: 0.8 };
   }
@@ -272,6 +316,7 @@ export class Sim {
     const q = this.living().find((o) => o.id !== p.id && o.closet < 0 && ahead(o));
     if (!q) return;
     p.stats.shoves++;
+    this.dared(p, 'shove', q.id);
     if (q.grip > 0) { q.grip = 0; p.stats.saves++; this.emit({ k: 'pulled', id: q.id, by: p.id }); }
     this.emit({ k: 'shove', id: q.id, by: p.id, fx, fz, x: q.x, z: q.z });
     this.noise(q.x, q.z, 5, q.id);
@@ -383,6 +428,9 @@ export class Sim {
   tickPlayer(p, dt) {
     p.chicken = Math.max(0, p.chicken - dt);
     p.haunt = Math.max(0, p.haunt - dt);
+    p.slam = Math.max(0, p.slam - dt);
+    p.flick = Math.max(0, p.flick - dt);
+    this.tickDare(p, dt);
     p.hold = Math.max(0, p.hold - dt);
     p.buff = Math.max(0, p.buff - dt);
     p.nolight = Math.max(0, p.nolight - dt);
@@ -392,6 +440,8 @@ export class Sim {
       Object.assign(p, { alive: true, body: false, x: 1.5 * CELL, z: CELL, v: 0, m: 0, hold: 0.6 });
       this.emit({ k: 'revive', id: p.id, by: null, x: p.x, z: p.z, lives: p.lives });
     }
+    // Holding C, a ghost talks into one ear only.
+    p.wh = p.alive || p.out || p.m !== 1 ? null : this.living().filter((q) => dist(p, q) < 12).sort((a, b) => dist(a, p) - dist(b, p))[0]?.id ?? null;
     if (!p.alive || p.out) return;
     const s = p.stats;
     if (p.v > VOICE_FLOOR) {
@@ -404,6 +454,8 @@ export class Sim {
     if (STEP_RANGE[p.m]) this.noise(p.x, p.z, STEP_RANGE[p.m], p.id);
     if (this.finale && cellOf(p.x, p.z) === this.level.exit) {
       p.out = true;
+      if (p.dare?.k === 'last' && ![...this.players.values()].some((q) => q.out && q !== p)) p.dare.early = true;
+      this.gone = p.id;
       this.emit({ k: 'out', id: p.id });
       return;
     }
@@ -696,6 +748,9 @@ export class Sim {
     this.over = true;
     const all = [...this.players.values()];
     const awards = [];
+    const last = this.players.get(this.gone);
+    if (last?.dare?.k === 'last' && !last.dare.early) Object.assign(last.dare, { v: 1, done: true });
+    const dares = all.filter((p) => p.dare).map((p) => ({ id: p.id, k: p.dare.k, goal: p.dare.goal, as: p.dare.as, done: p.dare.done }));
     const best = (key, min, title, text) => {
       const p = all.reduce((a, b) => (b.stats[key] > (a?.stats[key] ?? min) ? b : a), null);
       if (p) awards.push({ id: p.id, title, text: text(p.stats[key]) });
@@ -715,8 +770,8 @@ export class Sim {
     best('sedated', 0, 'Model patient', (v) => `put to bed ${v === 1 ? 'once' : `${v} times`}`);
     best('danced', 0, 'Mr. Giggles loved it', (v) => `danced for ${v === 1 ? 'one song' : `${v} songs`}`);
     best('pages', 0, 'Can read', (v) => `${v} ${v === 1 ? 'page' : 'pages'} found`);
-    best('haunts', 0, 'Worst ghost', (v) => `${v} ${v === 1 ? 'honk' : 'honks'} from beyond`);
-    this.emit({ k: 'over', out: all.filter((p) => p.out).map((p) => p.id), total: all.length, awards });
+    best('haunts', 0, 'Worst ghost', (v) => `${v} ${v === 1 ? 'trick' : 'tricks'} from beyond`);
+    this.emit({ k: 'over', out: all.filter((p) => p.out).map((p) => p.id), total: all.length, awards, dares });
   }
 
   snapshot() {
@@ -727,7 +782,8 @@ export class Sim {
       p: [...this.players.values()].map((p) => ({
         id: p.id, x: r(p.x), z: r(p.z), yaw: r(p.yaw), pitch: r(p.pitch), m: p.m, l: p.l, v: r(p.v), dn: p.dn,
         alive: p.alive, body: p.body, bx: r(p.bx), bz: r(p.bz), closet: p.closet, carry: p.carry, rev: r(p.rev),
-        out: p.out, chicken: r(p.chicken), haunt: r(p.haunt),
+        out: p.out, chicken: r(p.chicken), haunt: r(p.haunt), slam: r(p.slam), flick: r(p.flick), wh: p.wh,
+        dare: p.dare && { k: p.dare.k, goal: p.dare.goal, as: p.dare.as, v: Math.floor(p.dare.v), done: p.dare.done },
         item: p.item, uses: p.item === null ? 0 : this.items[p.item].uses, buff: r(p.buff), nolight: r(p.nolight), grip: p.grip, dizzy: r(p.dizzy),
       })),
       d: this.dolls.map((d) => ({ x: r(d.x), z: r(d.z), st: d.st, by: d.by })),

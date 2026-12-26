@@ -4,6 +4,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { Level, N, CELL, cellOf, centre, dist, rng } from '../src/level.js';
 import { PLACES } from '../src/places.js';
 import { Sim } from '../src/sim.js';
+import { DARES, deal, dareText } from '../src/dares.js';
 
 const GAMES = 160, THREADS = 4;
 
@@ -83,6 +84,7 @@ if (!isMainThread) {
   const seen = {}, rows = [];
   for (let seed = 1 + workerData; seed <= GAMES; seed += THREADS) {
     const { sim, events } = play(seed, 1 + (seed % 5), seed % 4 !== 0);
+    for (const e of events) if (e.k === 'over') for (const d of e.dares) { seen[`dare ${d.k}`] ??= 0; if (d.done) seen[`dare ${d.k}`]++; }
     for (const e of events) seen[e.k] = (seen[e.k] ?? 0) + 1;
     rows.push({ over: sim.over, place: sim.level.place, won: [...sim.players.values()].some((p) => p.out), time: sim.time });
   }
@@ -101,7 +103,7 @@ if (!isMainThread) {
   for (const k in PLACES) { const q = rows.filter((x) => x.place === k); console.log(k.padEnd(10), `${tally[k]} maps`, `${q.filter((x) => x.won).length} of ${q.length} won`); }
   console.log({ games: GAMES, ended: rows.filter((q) => q.over).length, wins, minutes: +(rows.reduce((n, q) => n + q.time, 0) / GAMES / 60).toFixed(1), seen });
   for (const k of ['kill', 'shriek', 'notice', 'revive', 'chicken', 'closet', 'cry', 'tuck', 'finale', 'out', 'over', 'echo', 'double', 'blink', 'honk',
-    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'shift', 'shove', 'toll', 'sedate', 'grip', 'giggles', 'bravo', 'fetch']) assert.ok(seen[k], `never happened: ${k}`);
+    'page', 'pick', 'item', 'light', 'bell', 'toy', 'rite', 'thunder', 'wings', 'moth', 'snicker', 'stolen', 'caught', 'shift', 'shove', 'toll', 'sedate', 'grip', 'giggles', 'bravo', 'fetch', 'dared', 'bonk']) assert.ok(seen[k], `never happened: ${k}`);
   assert.ok(wins > GAMES * 0.15 && wins < GAMES * 0.9, 'winnable, not free');
 
   // The camera blinds what has eyes and is in front of it.
@@ -121,6 +123,40 @@ if (!isMainThread) {
     assert.ok(log.at(-1).k === 'shove' && log.at(-1).id === 'b' && log.at(-1).fz < -0.9);
     a.shove = 0; b.x += 9; Object.assign(g.double, { on: true, as: 'b', x: a.x, z: a.z - 1.2 }); g.act('a', { k: 'shove' });
     assert.ok(log.at(-1).k === 'unmask' && !g.double.on);
+  }
+  // Every dare can be done, counts only what it should, and pays out once.
+  {
+    const game = (k, n = 3) => {
+      const log = [], g = new Sim(new Level(1, 'house'), ['a', 'b', 'c'].slice(0, n), (e) => log.push(e)), [a, b, c] = g.players.values();
+      g.level.cast.length = 0; g.res.on = false; Object.assign(g.mother, { x: 40, z: 40 });
+      for (const q of [a, b, c]) if (q) q.dare = null;
+      a.dare = { k, goal: DARES[k].goal?.(n - 1) ?? 1, v: 0, done: false, as: 'b' };
+      const run = (s) => { for (let t = 0; t < s; t += 0.05) { g.mother.calm = 9; for (const q of [a, b, c]) if (q) q.shove = q.chicken = 0; g.toyWait = 0; g.tickDare(a, 0.05); } };
+      return { g, a, b, c, log, run, done: () => log.filter((e) => e.k === 'dared').length };
+    };
+    const far = centre(60);
+    let q = game('scream'); Object.assign(q.b, { x: q.a.x + 2, z: q.a.z, v: 0.9 }); q.a.v = 0.8; q.run(1); assert.equal(q.done(), 0, 'your own scream does not count'); q.a.v = 0; q.run(1); assert.equal(q.done(), 1); assert.ok(q.a.buff > 0);
+    q = game('chicken'); q.a.yaw = 0; Object.assign(q.b, { x: q.a.x, z: q.a.z - 2 }); Object.assign(q.c, { x: 40, z: 40 }); q.g.act('a', { k: 'chicken' }); q.run(0.1); assert.equal(q.done(), 0); q.g.act('a', { k: 'chicken' }); q.run(0.1); assert.equal(q.done(), 1);
+    q = game('shove'); q.a.yaw = 0; Object.assign(q.b, { x: q.a.x, z: q.a.z - 1.2 }); Object.assign(q.c, { x: 40, z: 40 }); for (let i = 0; i < 3; i++) { q.g.act('a', { k: 'shove' }); q.run(0.1); } assert.equal(q.done(), 0, 'the same friend counts once'); Object.assign(q.c, { x: q.a.x, z: q.a.z - 1.2 }); q.b.x = 40; q.g.act('a', { k: 'shove' }); q.run(0.1); assert.equal(q.done(), 1);
+    q = game('drop'); Object.assign(q.a, { carry: 0 }); q.g.act('a', { k: 'drop' }); q.run(0.1); assert.equal(q.done(), 1);
+    q = game('cling'); for (const p of [q.a, q.b]) Object.assign(p, far); q.run(40); assert.equal(q.done(), 0); q.run(6); assert.equal(q.done(), 1);
+    q = game('dance'); Object.assign(q.a, far, { dn: true }); q.run(6); assert.equal(q.done(), 0, 'she has to be near'); Object.assign(q.g.mother, { x: far.x + 3, z: far.z }); q.run(5); assert.equal(q.done(), 1);
+    q = game('closet', 1); q.a.closet = 0; q.run(31); assert.equal(q.done(), 1);
+    q = game('dark'); Object.assign(q.a, far, { l: false }); q.run(21); assert.equal(q.done(), 1);
+    q = game('chase'); Object.assign(q.g.mother, { st: 'hunt', target: 'a' }); q.run(1); assert.equal(q.done(), 0); q.g.mother.st = 'sniff'; q.run(1); assert.equal(q.done(), 1);
+    q = game('noise'); const toy = q.g.level.toys[0]; Object.assign(q.a, { x: toy.x, z: toy.z }); for (let i = 0; i < 3; i++) { q.g.act('a', { k: 'use' }); q.run(0.1); } assert.equal(q.done(), 1);
+    for (const [order, good] of [['bca', true], ['abc', false], ['bac', false]]) { q = game('last'); q.g.finale = true; for (const id of order) { Object.assign(q.g.players.get(id), centre(q.g.level.exit)); q.g.tickPlayer(q.g.players.get(id), 0.05); } q.g.finish(); assert.equal(q.log.at(-1).dares[0].done, good, `out in order ${order}`); }
+    const hands = new Set(); for (let s = 0; s < 40; s++) { const d = deal(['a', 'b', 'c', 'd', 'e', 'f'], rng(s)); assert.equal(new Set([...d.values()].map((x) => x.k)).size, 6); for (const [id, x] of d) { hands.add(x.k); assert.ok(x.as !== id && dareText(x, (i) => i)); } } assert.equal(hands.size, Object.keys(DARES).length);
+    assert.ok([...deal(['a'], rng(1)).values()].every((x) => DARES[x.k].friends === 0), 'alone, no dare needs a friend');
+  }
+  // Ghosts slam closets, which calls Mother, break lights, and whisper into one ear.
+  {
+    const log = [], g = new Sim(new Level(1, 'house'), ['a', 'b', 'c'], (e) => log.push(e)), [a, b, c] = g.players.values(), q = g.level.closets[0];
+    g.kill(a, 'mother'); Object.assign(a, { x: q.x + 1, z: q.z, m: 1 }); Object.assign(b, { x: q.x + 3, z: q.z }); Object.assign(c, { x: q.x + 5, z: q.z }); Object.assign(g.mother, { x: q.x + 4, z: q.z, calm: 0, st: 'roam' });
+    g.act('a', { k: 'chicken' }); assert.ok(log.at(-1).k === 'slam' && g.mother.st === 'seek');
+    const n = log.length; g.act('a', { k: 'chicken' }); g.act('a', { k: 'shove' }); assert.equal(log.length, n, 'not twice in a row, and the dead cannot shove');
+    g.act('a', { k: 'item' }); assert.equal(log.at(-1).k, 'flick');
+    g.tickPlayer(a, 0.05); assert.equal(a.wh, 'b'); a.m = 0; g.tickPlayer(a, 0.05); assert.equal(a.wh, null);
   }
   // Alone, you get two more chances; then it is over.
   {

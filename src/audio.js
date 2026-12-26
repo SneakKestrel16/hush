@@ -86,7 +86,7 @@ export class Sound {
 
   // --- plumbing ---
   setListener(x, y, z, yaw, pitch) {
-    this.me = { x, z };
+    this.me = { x, z, yaw };
     const l = this.ctx.listener, c = Math.cos(pitch);
     const f = [-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c];
     if (l.positionX) {
@@ -327,6 +327,7 @@ export class Sound {
       this.tone('sawtooth', 1150, 480, 0.24, 0.4, o, i * 0.42 + 0.12, 0.01, 0.03);
     }
   }
+  zap(x, z) { const o = this.at(x, 2.4, z, { ref: 5, dry: 1.6 }); for (let i = 0; i < 9; i++) { const t = i * rand(0.12, 0.24); this.hiss('bandpass', rand(2500, 5200), 1200, 6, 0.06, 1.6, o, t); this.tone('square', 100, 96, 0.07, 0.16, o, t); } }
   honk(x, z) {
     const o = this.at(x, 1.4, z, { ref: 4 });
     if (Math.random() < 0.5) { this.tone('square', 233, 228, 0.35, 0.3, o); this.tone('square', 294, 288, 0.35, 0.3, o); return; }
@@ -439,14 +440,15 @@ export class Sound {
     const v = this.voices.get(id);
     if (!v) return;
     const t = this.ctx.currentTime;
+    if (mode === 'ear') { x = this.me.x + Math.sin(this.me.yaw ?? 0) * 0.35; z = this.me.z + Math.cos(this.me.yaw ?? 0) * 0.35; } // right behind you
     if (mode === 'flat') { x = this.me.x; z = this.me.z - 0.1; }
     v.pan.positionX.setTargetAtTime(x, t, 0.05);
     v.pan.positionY.setTargetAtTime(1.6, t, 0.05);
     v.pan.positionZ.setTargetAtTime(z, t, 0.05);
-    v.gain.gain.setTargetAtTime(mode === 'ghost' ? 0.12 : 1.3, t, 0.1);
+    v.gain.gain.setTargetAtTime(mode === 'ghost' ? 0.12 : mode === 'none' ? 0 : 1.3, t, 0.1);
     v.high.frequency.setTargetAtTime(mode === 'ghost' ? 1300 : 20, t, 0.1);
     v.low.frequency.setTargetAtTime(mode === 'near' ? this.muffle(x, z) : 18000, t, 0.1);
-    v.wet.gain.setTargetAtTime(mode === 'near' ? 0.8 : mode === 'ghost' ? 3 : 0, t, 0.1);
+    v.wet.gain.setTargetAtTime(mode === 'near' ? 0.8 : mode === 'ghost' ? 3 : mode === 'ear' ? 0.5 : 0, t, 0.1);
   }
 
   // Keeps a few seconds of someone talking, for the house to play back later.

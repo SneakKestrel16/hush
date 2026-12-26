@@ -81,6 +81,25 @@ one doll more than there are players, at most what the map holds.
 
 Ghosts see every monster through walls and can barely be heard, so the dead become scouts.
 
+## Secret dares
+
+Everybody gets one private task per round (`src/dares.js`), shown about 19 s in and under the task list.
+The host judges it. Doing it gives 10 s of speed and tells the others only that somebody obeyed; the end
+screen reveals them all. No two players get the same one, and nobody alone gets one that needs a
+friend. Dares travel in the normal snapshot, so a player who reads network traffic could cheat.
+
+To add one: an entry in `DARES` with its text, plus `tick` or a call to `Sim.dared` where the deed
+happens, and a line in `tests/test.mjs`.
+
+## What the dead can do
+
+| Key | Does |
+|---|---|
+| E | Honks and startles, every 10 s. Mother hears it |
+| Q | Slams the nearest closet within 7 m, every 8 s. It draws Mother there: help or mischief |
+| R | Makes torches and lamps fail for 2.4 s for everyone living within 11 m, every 8 s. Only the picture: monsters do not notice |
+| C, held | The ghost's voice reaches only the nearest living player within 12 m, clearly and from behind |
+
 ## Network model
 
 - The host runs `Sim` and broadcasts snapshots and events 20 times a second. Each peer owns only its
@@ -98,6 +117,7 @@ Ghosts see every monster through walls and can barely be heard, so the dead beco
 | `src/places.js` | The five places: floor plans, looks, furniture lists |
 | `src/level.js` | Map generation, paths, collision, sight |
 | `src/sim.js` | Rules and monsters (host only) |
+| `src/dares.js` | The secret dares: texts, goals, dealing |
 | `src/net.js` | Rooms, roster, voice calls |
 | `src/audio.js` | All sound, made in code, plus mic level and echoes |
 | `src/surfaces.js` | Painted textures, bumps and wet patches |

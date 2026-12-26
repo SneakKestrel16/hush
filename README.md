@@ -23,10 +23,11 @@ catacombs, a funfair and a hedge garden whose walls move. Mother is blind, but s
 | Q | Throw a squeaky chicken, which lures Mother |
 | Tab | Hold to see the map you have drawn so far |
 | Click | Shove a friend, which also shows whether they are one |
+| Dead: Q / R / C | Slam a closet / break the lights / hold to whisper to one friend |
 | F / G / V | Torch / dance / mute mic |
 
 The host picks the place and how bad it is. Each night survived in a row makes the next one slightly
-worse. Escapes unlock hats, kept in your own browser. Alone, you get two second chances.
+worse. Everybody also gets a secret dare that is only revealed at the end. Escapes unlock hats, kept in your own browser. Alone, you get two second chances.
 
 Each place has a resident with one rule: Father (house) takes whoever is alone when the clock stops,
 the Doctor (asylum) sees where his lamp points, the Digger (catacombs) feels footsteps, Mr. Giggles
